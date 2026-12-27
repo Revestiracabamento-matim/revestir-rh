@@ -224,6 +224,13 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
 .marca-p{display:flex;align-items:center;gap:10px;margin:0;padding:6px 0;min-height:44px;font-size:14.5px;color:var(--txt);cursor:pointer}
 .marca-p input{width:20px;height:20px;min-height:0;flex:none;accent-color:var(--teal)}
 .marca-p small{display:block;font-size:12.5px;font-weight:400;color:var(--txt2)}
+.pm-pes{border:1px solid var(--borda);border-radius:10px;padding:12px;margin:10px 0}
+.pm-topo{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.pm-topo label{margin:0;display:flex;align-items:center;gap:9px;min-height:32px;font-size:15px;color:inherit}
+.pm-topo input{width:20px;height:20px;margin:0;flex:none}
+.pm-topo>b{white-space:nowrap}
+.pm-pes select{margin-top:8px}
+.pm-av{color:#8a4b00}
 </style>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="googlebot" content="noindex, nofollow">
@@ -674,7 +681,7 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <div class="linha-bt"><button class="bt gh" onclick="abrirBenef('')">Adicionar um benefício avulso</button></div>
   </div>
   <div class="suba">
-  <div class="linha-bt"><button class="bt gh" onclick="abrirBonif('')">Nova premiação</button></div>
+  <div class="linha-bt"><button class="bt" onclick="pmAbrir()">Buscar do painel de vendas</button><button class="bt gh" onclick="abrirBonif('')">Lançar à mão</button></div>
   <div class="card">
     <h2>Premiação e bonificações</h2>
     <div class="rolagem"><table id="rmBonif"></table></div>
@@ -1073,6 +1080,7 @@ function carregar(){
       for (var i = 0; i < ks.length; i++) {
         DB[ks[i]] = j.dados[ks[i]] || [];
       }
+      DB.BONIFICACOES.forEach(function(b){ b.mesRef = mesRefBR(b.mesRef); });
       el('hdSub').textContent = SESSAO.nome + ' · ' + (SESSAO.papel === 'gerencial' ? 'acesso gerencial' : ehLider() ? 'liderança, só consulta' : 'lançamento de ponto') + ' · ' + new Date().toLocaleDateString('pt-BR');
     } else if (j && j.erro === 'LOGIN_INVALIDO') {
       el('hdSub').textContent = 'Sessão encerrada';
@@ -4309,7 +4317,7 @@ function renderRemun(){
   el('rmBenef').innerHTML = b;
 
   var n = '<tr><th>Mês</th><th>Pessoa</th><th>Tipo</th><th>Valor</th><th>Critério</th><th>Status</th><th></th></tr>';
-  if (DB.BONIFICACOES.length === 0) { n += '<tr><td colspan="7" class="vazio">Nenhuma premiação registrada. Escreva sempre a meta que gerou o pagamento.</td></tr>'; }
+  if (DB.BONIFICACOES.length === 0) { n += '<tr><td colspan="7" class="vazio">Nenhuma premiação registrada. Toque em Buscar do painel de vendas.</td></tr>'; }
   for (var q = 0; q < DB.BONIFICACOES.length; q++) {
     var bn = DB.BONIFICACOES[q];
     n += '<tr><td>' + esc(bn.mesRef) + '</td><td>' + esc(nomeColab(bn.colabId)) + '</td>' +
@@ -4820,7 +4828,7 @@ function abrirBenef(id){
 
 function abrirBonif(id){
   abrirForm('BONIFICACOES', id, id ? 'Editar premiação' : 'Registrar premiação',
-    'O valor muda todo mês: lance o que o painel de vendas calculou para a pessoa, pelo percentual da faixa que ela alcançou. No critério, escreva a faixa e o percentual.', [
+    'Para a premiação por meta, prefira Buscar do painel de vendas: o valor e o critério já vêm prontos.', [
     { k:'colabId', lb:'Colaborador', t:'colab' },
     { k:'mesRef', lb:'Mês de referência (MM/AAAA)' },
     { k:'tipo', lb:'Tipo', t:'select', op:['Premiação por meta','Produtividade','Assiduidade','Campanha','Reconhecimento','Participação em resultado','Outro'] },
@@ -4829,6 +4837,158 @@ function abrirBonif(id){
     { k:'status', lb:'Situação', t:'select', op:['A pagar','Pago no cartão Bee','Pago de outra forma'] },
     { k:'obs', lb:'Observações', t:'textarea', full:true }
   ]);
+}
+
+/* ============================================================
+   PREMIAÇÃO: buscar do painel de vendas (v4.4)
+   A conta vem pronta da porta. Aqui a pessoa confere e escolhe quem lançar.
+   ============================================================ */
+var _pmCalc = null;
+var _pmVez = 0;
+
+/* O mês digitado como 12/2026 pode voltar da planilha como data */
+function mesRefBR(v){
+  var t = String(v === null || v === undefined ? '' : v).trim();
+  var m = /^(\d{4})-(\d{2})/.exec(t);
+  if (m) { return m[2] + '/' + m[1]; }
+  m = /^(\d{1,2})\/(\d{4})$/.exec(t);
+  return m ? ('0' + m[1]).slice(-2) + '/' + m[2] : t;
+}
+
+/* Compara nomes sem ligar para acento nem maiúscula */
+function pmTxt(s){ return normStr(s).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '); }
+
+function pmAbrir(){
+  var h = new Date(), op = '', padrao = new Date(h.getFullYear(), h.getMonth() - 1, 1);
+  for (var d = new Date(h.getFullYear(), h.getMonth(), 1), i = 0; i < 12 && d.getFullYear() >= 2026; i++, d.setMonth(d.getMonth() - 1)) {
+    var v = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2);
+    op += '<option value="' + v + '"' + (d.getTime() === padrao.getTime() ? ' selected' : '') + '>' + mesRefBR(v) + (i === 0 ? ' (mês em andamento)' : '') + '</option>';
+  }
+  abrirModalLivre('Premiação do painel de vendas', 'Confira e marque quem vai ser lançado. Nada é gravado antes disso.',
+    '<label for="pmMes">Mês das vendas</label><select id="pmMes" onchange="pmBuscar()">' + op + '</select><div id="pmCorpo"></div>');
+  pmBuscar();
+}
+
+function pmErro(j, onde){
+  var e = j && j.erro ? String(j.erro) : 'sem resposta';
+  if (e === 'LOGIN_INVALIDO') {
+    fecharModal(); sair();
+    mostraErroLogin('Sua sessão terminou (tempo esgotado ou senha trocada). Entre de novo.');
+    return;
+  }
+  if (e === 'SEM_PERMISSAO') { e = 'Seu acesso não permite esta ação.'; }
+  else if (e.indexOf('PAINEL_SEM_ABA') > -1) { e = 'A planilha do painel de vendas mudou e a conta não pôde ser feita. Nada foi lançado.'; }
+  else if (e === 'PAINEL_MUDOU') { e = 'Os números do painel mudaram depois que você abriu esta tela. Nada foi lançado. Busque de novo e confira.'; }
+  el(onde).innerHTML = '<div class="alerta a-alto">' + esc(e) + '</div>';
+}
+
+function pmBuscar(){
+  var vez = ++_pmVez;
+  _pmCalc = null;
+  el('pmCorpo').innerHTML = '<p class="pos">Buscando no painel de vendas...</p>';
+  chamar({ acao:'premiacaoPainel', mes:el('pmMes').value }, function(j){
+    if (vez !== _pmVez || !el('pmCorpo')) { return; }
+    if (!j || !j.ok) { pmErro(j, 'pmCorpo'); return; }
+    _pmCalc = j.calculo;
+    pmDesenhar();
+  });
+}
+
+/* Quem é essa pessoa no RH: primeiro a escolha de um mês anterior, depois o nome mais parecido */
+function pmSugerir(l){
+  var fim = '-' + l.chave, ant = null;
+  DB.BONIFICACOES.forEach(function(b){
+    var id = String(b.id);
+    if (id.indexOf('PRM-') === 0 && id.substring(11) === fim && colab(b.colabId) && (!ant || id > String(ant.id))) { ant = b; }
+  });
+  if (ant) { return { id:ant.colabId, certo:true }; }
+  var pal = pmTxt(l.vendedor).split(' '), melhor = [], pts = 0;
+  DB.COLABORADORES.forEach(function(c){
+    var n = pmTxt(c.nome).split(' '), k = 0;
+    if (n[0] !== pal[0]) { return; }
+    pal.forEach(function(p){ if (n.indexOf(p) > -1) { k++; } });
+    if (k > pts) { pts = k; melhor = [c]; } else if (k === pts) { melhor.push(c); }
+  });
+  if (melhor.length !== 1) { return { id:'', certo:false }; }
+  return { id:melhor[0].id, certo:pal.length > 1 && pts === pal.length };
+}
+
+/* Situação de cada linha com a pessoa escolhida: diz se dá para lançar e por quê */
+function pmSituacao(l, cid){
+  var ref = mesRefBR(_pmCalc.mes), id = 'PRM-' + _pmCalc.mes + '-' + l.chave, antes = null, outro = false;
+  DB.BONIFICACOES.forEach(function(b){
+    if (String(b.id) === id) { antes = b; }
+    else if (cid && String(b.colabId) === String(cid) && b.mesRef === ref && pmTxt(b.tipo) === 'premiacao por meta') { outro = true; }
+  });
+  if (antes && pmTxt(antes.status).indexOf('pago') === 0) {
+    return { trava:true, txt:'Já está paga: ' + moeda(antes.valor) + (Math.abs(num(antes.valor) - l.total) > 0.004 ? '. O painel hoje dá ' + moeda(l.total) + ', confira.' : '.') };
+  }
+  if (!cid) { return { trava:true, txt:'Escolha quem é no RH para poder lançar.' }; }
+  if (outro) { return { trava:true, txt:'Já existe uma premiação por meta lançada à mão neste mês. Apague ou edite essa antes.' }; }
+  if (antes) {
+    if (Math.abs(num(antes.valor) - l.total) < 0.005 && String(antes.colabId) === String(cid)) { return { trava:true, txt:'Já lançada com este valor.' }; }
+    return { marca:true, txt:'Já lançada com ' + moeda(antes.valor) + '. Vai ser atualizada.' };
+  }
+  if (!l.total) { return { trava:true, txt:'Sem premiação neste mês.' }; }
+  return { marca:true, txt:'' };
+}
+
+function pmDesenhar(){
+  var c = _pmCalc, h = new Date(), agora = h.getFullYear() + '-' + ('0' + (h.getMonth() + 1)).slice(-2), t = '';
+  if (c.mes >= agora) { t += '<div class="alerta a-medio">O mês ainda não fechou. Os valores mudam a cada venda importada no painel.</div>'; }
+  if (c.linhas.length && !c.temVendido) { t += '<div class="alerta a-medio">Falta importar no painel o relatório de Vendas Realizadas deste mês. Por enquanto a faixa está sendo medida pelo recebido.</div>'; }
+  if (c.avisoCarteira) { t += '<div class="alerta a-medio">O painel tem limite de orçamentos parados. Confira lá quem está acima antes de pagar.</div>'; }
+  if (!c.linhas.length) { el('pmCorpo').innerHTML = t + '<p class="vazio">O painel ainda não tem vendas de vendedores neste mês.</p>'; return; }
+  t += '<p class="pos">Loja: ' + moeda(c.totalLoja) + (c.meta ? ' · meta ' + moeda(c.meta) + (c.metaHerdadaDe ? ' (repetida de ' + esc(c.metaHerdadaDe) + ')' : '') + (c.metaOk ? ' · batida' : ' · não batida') : ' · sem meta cadastrada') + '</p>';
+  var gente = DB.COLABORADORES.slice().sort(function(a, b){ return pmTxt(a.nome) < pmTxt(b.nome) ? -1 : 1; });
+  c.linhas.forEach(function(l, i){
+    var s = pmSugerir(l), extra = [];
+    if (l.coletivo) { extra.push('bônus coletivo ' + moeda(l.coletivo)); }
+    if (l.bonif) { extra.push('bonificações ' + moeda(l.bonif)); }
+    if (l.posVenda) { extra.push('pós-venda ' + moeda(l.posVenda)); }
+    t += '<div class="pm-pes"><div class="pm-topo"><label for="pmCk' + i + '"><input type="checkbox" id="pmCk' + i + '" onchange="pmSomar()"> <b>' + esc(l.vendedor) + '</b></label><b>' + moeda(l.total) + '</b></div>' +
+      '<div class="pos">Vendido ' + moeda(l.vendido) + ' · recebido ' + moeda(l.recebido) + '</div>' +
+      '<div class="pos">' + (l.faixa ? 'Faixa ' + esc(l.faixa) + ': ' + String(Math.round(l.pct * 10000) / 100).replace('.', ',') + '% do recebido = ' + moeda(l.premio) : 'Não alcançou faixa') + (extra.length ? ' + ' + extra.join(' + ') : '') + '</div>' +
+      (l.pvOk ? '' : '<div class="pos pm-av">Pós-venda em ' + l.pvIdx + '%, abaixo do mínimo de ' + l.pvMin + '%.</div>') +
+      '<select id="pmQuem' + i + '" aria-label="Quem é ' + esc(l.vendedor) + ' no RH" onchange="pmLinha(' + i + ')"><option value="">Escolha quem é no RH</option>' +
+      gente.map(function(p){ return '<option value="' + esc(p.id) + '"' + (String(p.id) === String(s.id) ? ' selected' : '') + '>' + esc(p.nome) + (pmTxt(p.status) === 'desligado' ? ' (desligado)' : '') + '</option>'; }).join('') + '</select>' +
+      (s.id && !s.certo ? '<div class="pos pm-av">Ligado pelo primeiro nome. Confira se é a mesma pessoa.</div>' : '') +
+      '<div class="pos" id="pmSit' + i + '"></div></div>';
+  });
+  t += '<div id="pmAviso"></div><div class="linha-bt"><button class="bt" id="pmLanca" onclick="pmLancar()">Lançar</button></div>';
+  el('pmCorpo').innerHTML = t;
+  c.linhas.forEach(function(l, i){ pmLinha(i); });
+}
+
+function pmLinha(i){
+  var s = pmSituacao(_pmCalc.linhas[i], el('pmQuem' + i).value), k = el('pmCk' + i);
+  k.disabled = !!s.trava;
+  k.checked = !!s.marca;
+  el('pmSit' + i).textContent = s.txt;
+  pmSomar();
+}
+
+function pmSomar(){
+  var n = 0, soma = 0, b = el('pmLanca');
+  _pmCalc.linhas.forEach(function(l, i){ if (el('pmCk' + i).checked) { n++; soma += l.total; } });
+  b.disabled = !n;
+  b.textContent = n ? 'Lançar ' + n + (n === 1 ? ' pessoa: ' : ' pessoas: ') + moeda(Math.round(soma * 100) / 100) : 'Ninguém marcado';
+}
+
+function pmLancar(){
+  var itens = [], b = el('pmLanca');
+  _pmCalc.linhas.forEach(function(l, i){ if (el('pmCk' + i).checked) { itens.push({ chave:l.chave, total:l.total, colabId:el('pmQuem' + i).value }); } });
+  if (!itens.length) { return; }
+  b.disabled = true;
+  b.textContent = 'Lançando...';
+  el('pmMes').disabled = true;
+  chamar({ acao:'lancarPremiacao', mes:_pmCalc.mes, itens:itens }, function(j){
+    if (el('pmMes')) { el('pmMes').disabled = false; }
+    if (!j || !j.ok) { if (el('pmAviso')) { pmErro(j, 'pmAviso'); } if (_pmCalc && el('pmLanca')) { pmSomar(); } return; }
+    fecharModal();
+    toast(j.gravados === 1 ? 'Premiação lançada' : j.gravados + ' premiações lançadas');
+    carregar();
+  });
 }
 
 /* ============================================================
