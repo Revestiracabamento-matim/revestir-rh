@@ -429,8 +429,8 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <details class="ajuda"><summary>Como funciona</summary>
   <div class="aviso">
     <b>Rotina semanal — 1x por semana, 5 minutos.</b><br>
-    Lance a semana fechada de todos de uma vez. O sistema calcula banco de horas,
-    frequência e alertas automaticamente. Semana sem lançamento aparece como pendência no Painel.
+    Use só para quem não tem cartão de ponto na semana. Quem já tem cartão aparece travado: vale o cartão,
+    e a semana lançada antes deixa de contar, para a hora extra não entrar duas vezes.
   </div>
   </details>
   <div class="card">
@@ -1384,7 +1384,7 @@ function extratoBanco(id){
     b.credito = b.credito + dd.he50 + dd.he100;
     b.debito = b.debito + dd.deficit;
   }
-  var lan = porColab('LANCAMENTOS', id);
+  var lan = semanasDe(id);
   for (var i = 0; i < lan.length; i++) {
     var isoL = isoDia(lan[i].semanaIni);
     if (!isoL) { continue; }
@@ -1434,7 +1434,7 @@ function saldoHoras(id){
     credito = credito + dd.he50 + dd.he100;
     debito = debito + dd.deficit;
   }
-  var lan = porColab('LANCAMENTOS', id);
+  var lan = semanasDe(id);
   for (var i = 0; i < lan.length; i++) {
     credito = credito + num(lan[i].he50) + num(lan[i].he100);
     debito = debito + (num(lan[i].atrasosMin) / 60);
@@ -1459,7 +1459,7 @@ function freqMes(id){
   var d = new Date();
   var ini = new Date(d.getFullYear(), d.getMonth(), 1).getTime();
   var fim = new Date(d.getFullYear(), d.getMonth() + 1, 0, 23, 59).getTime();
-  var lan = porColab('LANCAMENTOS', id);
+  var lan = semanasDe(id);
   var dias = 0, faltas = 0, just = 0, atrasos = 0, he = 0, semanas = 0;
   for (var i = 0; i < lan.length; i++) {
     var ms = dataMs(lan[i].semanaIni);
@@ -1557,23 +1557,55 @@ function custoMes(id){
            total: base + ben + bonif + horas };
 }
 
-/* Semana em curso sem lancamento */
+/* Dia somado de n, em AAAA-MM-DD */
+function isoMais(iso, n){
+  var p = iso.split('-');
+  var d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]) + n);
+  return d.getFullYear() + '-' + doisDig(d.getMonth() + 1) + '-' + doisDig(d.getDate());
+}
+
+/* A pessoa tem cartao de ponto lancado nesta semana? (marcacao, falta, folga, atestado...) */
+function temCartao(id, semanaIni){
+  var ini = isoDia(semanaIni);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ini)) { return false; }
+  var fim = isoMais(ini, 6);
+  return porColab('PONTO', id).some(function(r){
+    var iso = isoDia(r.data), tipo = r.tipoDia || 'Dia útil';
+    if (iso < ini || iso > fim) { return false; }
+    return temBatida(r) || ['Dia útil','Sábado','Domingo','Feriado'].indexOf(tipo) < 0;
+  });
+}
+
+/* Lancamentos da semana que valem para a conta: onde ha cartao, vale so o cartao */
+function semanasDe(id){
+  return porColab('LANCAMENTOS', id).filter(function(l){ return !temCartao(id, l.semanaIni); });
+}
+
+/* Dias das ultimas 4 semanas fechadas sem ponto, por pessoa. So conta a partir do horario definido. */
 function semanasPendentes(){
-  var d = new Date();
-  var dow = d.getDay();
-  var diffSeg = (dow === 0 ? 6 : dow - 1);
-  var segAtual = new Date(d.getFullYear(), d.getMonth(), d.getDate() - diffSeg, 12, 0, 0);
+  var hoje = isoHoje(), p = hoje.split('-');
+  var dow = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2])).getDay();
+  var seg = isoMais(hoje, -(dow === 0 ? 6 : dow - 1));
   var pend = [];
-  for (var s = 1; s <= 4; s++) {
-    var seg = new Date(segAtual.getTime() - s * 7 * 86400000);
-    var lancadas = 0;
-    for (var i = 0; i < DB.LANCAMENTOS.length; i++) {
-      if (Math.abs(dataMs(DB.LANCAMENTOS[i].semanaIni) - seg.getTime()) < 86400000 * 2) { lancadas++; }
+  ativos().forEach(function(c){
+    if (semBancoHoras(c)) { return; }
+    var tem = {}, dias = [];
+    porColab('PONTO', c.id).forEach(function(r){ tem[isoDia(r.data)] = r; });
+    var lan = porColab('LANCAMENTOS', c.id).map(function(l){ return isoDia(l.semanaIni); });
+    var fer = porColab('FERIAS', c.id);
+    for (var s = 4; s >= 1; s--) {
+      var ini = isoMais(seg, -7 * s), fim = isoMais(ini, 6);
+      if (!temCartao(c.id, ini) && lan.some(function(x){ return x >= ini && x <= fim; })) { continue; }
+      for (var d = 0; d < 7; d++) {
+        var iso = isoMais(ini, d);
+        if (!combinadoDe(c.id, iso)) { continue; }
+        if (fer.some(function(x){ return x.inicio && x.fim && isoDia(x.inicio) <= iso && iso <= isoDia(x.fim); })) { continue; }
+        var r = tem[iso] || { data: iso, tipoDia: d === 6 ? 'Domingo' : d === 5 ? 'Sábado' : 'Dia útil' };
+        if (diaEmBranco(c, r)) { dias.push(iso); }
+      }
     }
-    if (lancadas < ativos().length) {
-      pend.push({ seg: seg, lancadas: lancadas, esperado: ativos().length });
-    }
-  }
+    if (dias.length) { pend.push({ c: c, dias: dias }); }
+  });
   return pend;
 }
 
@@ -3346,10 +3378,12 @@ function renderPainel(){
       'Sem o CNPJ certo, a folha, o FGTS e o INSS saem errados e o custo de cada empresa fica distorcido. Corrija no cadastro de cada pessoa, em Equipe.');
   }
   var pend = semanasPendentes();
-  if (pend.length > 0) {
-    juntarPend(G, 'alto', 'Lançamento semanal atrasado',
-      pend.length + ' semana(s) das últimas 4 sem lançamento completo. Sem esse dado, nada aqui é confiável — e nenhum registro serve de prova.');
-  }
+  pend.forEach(function(x){
+    juntarPend(G, 'alto', 'Ponto por lançar — ' + x.c.nome,
+      (x.dias.length === 1 ? 'Sem marcação no dia ' : 'Sem marcação nos dias ') +
+      x.dias.map(function(i){ return i.substring(8) + '/' + i.substring(5, 7); }).join(', ') +
+      '. Lance no Cartão de ponto ou marque feriado, folga, falta ou atestado.');
+  });
   for (var f = 0; f < DB.FERIAS.length; f++) {
     var fr = feriasRisco(DB.FERIAS[f]);
     if (fr.nivel === 'vermelho') {
@@ -3593,7 +3627,7 @@ function renderSemana(){
   }
   for (var i = 0; i < at.length; i++) {
     var c = at[i];
-    h += '<details class="pess" oninput="marcarSemana(this)"><summary><div class="tt"><b>' + esc(c.nome) + '</b><div class="pos">' + esc(c.cargo) + '</div></div>' +
+    h += '<details class="pess" data-id="' + esc(c.id) + '" oninput="marcarSemana(this)"><summary><div class="tt"><b>' + esc(c.nome) + '</b><div class="pos">' + esc(c.cargo) + '</div></div>' +
       '<span class="tag t-cinza">sem alteração</span></summary><div class="corpo">' +
       '<div class="grade2">' +
       '<div><label>Faltas não justificadas</label><input type="number" min="0" id="sw_f_' + c.id + '" value="0"></div>' +
@@ -3607,6 +3641,7 @@ function renderSemana(){
       '</div></details>';
   }
   el('swLista').innerHTML = h;
+  travarSemana();
 
   var t = '<tr><th>Semana</th><th>Pessoa</th><th>Dias</th><th>Faltas</th><th>Atrasos</th><th>HE 50</th><th>HE 100</th><th></th></tr>';
   var ls = DB.LANCAMENTOS.slice().sort(function(a,b){ return dataMs(b.semanaIni) - dataMs(a.semanaIni); });
@@ -3615,7 +3650,7 @@ function renderSemana(){
   }
   for (var j = 0; j < ls.length && j < 80; j++) {
     var l = ls[j];
-    t += '<tr><td>' + dataBR(l.semanaIni) + '</td><td>' + esc(nomeColab(l.colabId)) + '</td>' +
+    t += '<tr><td>' + dataBR(l.semanaIni) + '</td><td>' + esc(nomeColab(l.colabId)) + (temCartao(l.colabId, l.semanaIni) ? '<div class="pos">não conta: vale o cartão</div>' : '') + '</td>' +
       '<td>' + esc(l.diasUteis) + '</td><td>' + esc(l.faltas) + '</td><td>' + esc(l.atrasosMin) + ' min</td>' +
       '<td>' + esc(l.he50) + '</td><td>' + esc(l.he100) + '</td>' +
       '<td><button class="mini" onclick="excluirReg(\'LANCAMENTOS\',\'' + l.id + '\')">Excluir</button></td></tr>';
@@ -3630,7 +3665,22 @@ function marcarSemana(d){
   t.textContent = tem ? 'preenchido' : 'sem alteração';
 }
 
+/* Quem ja tem cartao na semana escolhida fica travado nesta tela */
+function travarSemana(){
+  var v = el('swIni').value;
+  [].slice.call(el('swLista').querySelectorAll('details.pess')).forEach(function(d){
+    var trava = !!v && temCartao(d.getAttribute('data-id'), v);
+    if (trava) { d.open = false; }
+    [].slice.call(d.querySelectorAll('input')).forEach(function(i){ i.disabled = trava; });
+    if (trava) {
+      var t = d.querySelector('.tag');
+      t.className = 'tag t-verde'; t.textContent = 'já está no cartão';
+    } else { marcarSemana(d); }
+  });
+}
+
 function calcFimSemana(){
+  travarSemana();
   var v = el('swIni').value;
   if (!v) { return; }
   var p = v.split('-');
@@ -3652,6 +3702,7 @@ function salvarSemana(){
   var fila = [];
   for (var i = 0; i < at.length; i++) {
     var c = at[i];
+    if (temCartao(c.id, ini)) { continue; }
     var existente = '';
     for (var k = 0; k < DB.LANCAMENTOS.length; k++) {
       var L = DB.LANCAMENTOS[k];
@@ -3671,6 +3722,7 @@ function salvarSemana(){
       obs: el('sw_o_' + c.id).value
     });
   }
+  if (fila.length === 0) { toast('Todos já têm cartão de ponto nesta semana. Nada a lançar aqui.'); return; }
   enviarFila(fila, 0);
 }
 
@@ -3911,7 +3963,7 @@ function fechamentoDe(c, mes){
     if (x.tipo === 'Falta') { f.faltaH += x.deficit; } else { f.atraso += x.deficit; }
     f.linhas.push({ iso: iso, dw: dw, r: r, x: x, obs: obs });
   }
-  porColab('LANCAMENTOS', c.id).forEach(function(l){
+  semanasDe(c.id).forEach(function(l){
     if (isoDia(l.semanaIni).substring(0, 7) !== mes) { return; }
     f.util += num(l.he50); f.domfer += num(l.he100); f.atraso += num(l.atrasosMin) / 60;
     f.tipos.Falta = (f.tipos.Falta || 0) + num(l.faltas);
@@ -4440,7 +4492,7 @@ function gerarEspelho(){
   var p2 = mes.split('-');
   var ini = new Date(Number(p2[0]), Number(p2[1]) - 1, 1).getTime();
   var fim = new Date(Number(p2[0]), Number(p2[1]), 0, 23, 59).getTime();
-  var lan = porColab('LANCAMENTOS', id);
+  var lan = semanasDe(id);
   var ls = '';
   var td = 0, tf = 0, tj = 0, ta = 0, t5 = 0, t1 = 0;
   for (var i = 0; i < lan.length; i++) {
