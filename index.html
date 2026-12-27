@@ -270,7 +270,7 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <button id="nvPainel" onclick="irPara('Painel')">Início</button>
   <div class="gr">Pessoas</div>
   <button id="nvEquipe" onclick="irPara('Equipe')">Equipe</button>
-  <button id="nvFerias" onclick="irPara('Ferias')">Férias</button>
+  <button id="nvFerias" onclick="irPara('Ferias')">Férias e afastamentos</button>
   <button id="nvDocs" onclick="irPara('Docs')">Documentos</button>
   <button id="nvOcor" onclick="irPara('Ocor')">Ocorrências</button>
   <div class="gr">Ponto</div>
@@ -583,7 +583,9 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <div class="aviso">
     <b>Regra que gera processo:</b> as férias precisam ser concedidas dentro dos 12 meses
     seguintes ao fim do período aquisitivo. Passou disso, a empresa paga em dobro.
-    O sistema avisa com 90 dias de antecedência.
+    O sistema avisa com 90 dias de antecedência.<br>
+    <b>Início e fim das férias:</b> nesses dias o sistema não cobra o cartão. Férias divididas:
+    registre a outra parte em um novo período, com 0 dias de direito e 0 já gozados.
   </div>
   </details>
   <div class="linha-bt">
@@ -592,6 +594,16 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <div class="card">
     <h2>Controle de férias</h2>
     <div class="rolagem"><table id="feTabela"></table></div>
+  </div>
+  <div class="card">
+    <h2>Afastamentos</h2>
+    <details class="ajuda"><summary>Como funciona</summary>
+    <div class="aviso">Registre o primeiro dia fora e o dia em que a pessoa volta a trabalhar. Nesse período o sistema
+    não cobra o cartão. Sem previsão de volta, deixe o retorno em branco e preencha quando souber.
+    Atestado de poucos dias continua sendo marcado no cartão de ponto.</div>
+    </details>
+    <div class="linha-bt"><button class="bt" onclick="abrirAfastamento('')">Registrar afastamento</button></div>
+    <div class="rolagem"><table id="afTabela"></table></div>
   </div>
 </div>
 
@@ -865,7 +877,7 @@ var PORTA = 'https://script.google.com/macros/s/AKfycbx0nhJ50N88AhfEDojDD2XtNOtw
 
 var DB = {
   EMPRESAS: [], USUARIOS: [], COLABORADORES: [], PONTO: [], LANCAMENTOS: [], MOVHORAS: [], FERIAS: [],
-  DOCUMENTOS: [], OCORRENCIAS: [], HISTSALARIO: [], BENEFICIOS: [], BONIFICACOES: [], HORARIOS: []
+  DOCUMENTOS: [], OCORRENCIAS: [], HISTSALARIO: [], BENEFICIOS: [], BONIFICACOES: [], HORARIOS: [], AFASTAMENTOS: []
 };
 
 var DOCS_OBRIGATORIOS = ['CTPS','RG','CPF','Comprovante de endereço','Exame admissional',
@@ -1581,6 +1593,39 @@ function semanasDe(id){
   return porColab('LANCAMENTOS', id).filter(function(l){ return !temCartao(id, l.semanaIni); });
 }
 
+/* Ferias e afastamento registrados: valem pelas datas, sem marcar dia a dia no cartao.
+   retorno = dia em que volta a trabalhar (em branco: ainda sem previsao). */
+function ausenciaEm(id, iso){
+  if (porColab('FERIAS', id).some(function(x){
+    return x.inicio && x.fim && normStr(x.status).indexOf('vendida') < 0 && isoDia(x.inicio) <= iso && iso <= isoDia(x.fim);
+  })) { return 'Férias'; }
+  if (porColab('AFASTAMENTOS', id).some(function(x){
+    return x.inicio && isoDia(x.inicio) <= iso && (!x.retorno || iso < isoDia(x.retorno));
+  })) { return 'Afastamento'; }
+  return '';
+}
+
+/* O registro do dia, ja com a ausencia. Dia com marcacao, falta, folga ou atestado fica como esta. */
+function comAusencia(id, r){
+  if (temBatida(r) || ['Dia útil','Sábado','Domingo','Feriado'].indexOf(r.tipoDia || 'Dia útil') < 0) { return r; }
+  var a = ausenciaEm(id, isoDia(r.data));
+  if (!a) { return r; }
+  var n = {};
+  for (var k in r) { n[k] = r[k]; }
+  n.tipoDia = a; n.ausencia = true;
+  return n;
+}
+
+/* De segunda a sexta fora: 'Férias', 'Afastamento' ou '' */
+function semanaFora(id, ini){
+  var a = '';
+  for (var d = 0; d < 5; d++) {
+    a = ausenciaEm(id, isoMais(isoDia(ini), d));
+    if (!a) { return ''; }
+  }
+  return a;
+}
+
 /* Dias das ultimas 4 semanas fechadas sem ponto, por pessoa. So conta a partir do horario definido. */
 function semanasPendentes(){
   var hoje = isoHoje(), p = hoje.split('-');
@@ -1592,15 +1637,13 @@ function semanasPendentes(){
     var tem = {}, dias = [];
     porColab('PONTO', c.id).forEach(function(r){ tem[isoDia(r.data)] = r; });
     var lan = porColab('LANCAMENTOS', c.id).map(function(l){ return isoDia(l.semanaIni); });
-    var fer = porColab('FERIAS', c.id);
     for (var s = 4; s >= 1; s--) {
       var ini = isoMais(seg, -7 * s), fim = isoMais(ini, 6);
       if (!temCartao(c.id, ini) && lan.some(function(x){ return x >= ini && x <= fim; })) { continue; }
       for (var d = 0; d < 7; d++) {
         var iso = isoMais(ini, d);
         if (!combinadoDe(c.id, iso)) { continue; }
-        if (fer.some(function(x){ return x.inicio && x.fim && isoDia(x.inicio) <= iso && iso <= isoDia(x.fim); })) { continue; }
-        var r = tem[iso] || { data: iso, tipoDia: d === 6 ? 'Domingo' : d === 5 ? 'Sábado' : 'Dia útil' };
+        var r = comAusencia(c.id, tem[iso] || { data: iso, tipoDia: d === 6 ? 'Domingo' : d === 5 ? 'Sábado' : 'Dia útil' });
         if (diaEmBranco(c, r)) { dias.push(iso); }
       }
     }
@@ -2065,7 +2108,10 @@ function montarPonto(){
     var ex = existentes[iso];
     var tipoPadrao = dw === 0 ? 'Domingo' : (dw === 6 ? 'Sábado' : 'Dia útil');
     var tipo = ex && ex.tipoDia ? ex.tipoDia : tipoPadrao;
-    var sel = '<select id="pt_t_' + d + '" onchange="recalcPonto()">';
+    var rAus = comAusencia(id, ex || { data: iso, tipoDia: tipoPadrao });
+    var aus = rAus.ausencia ? rAus.tipoDia : '';
+    var sel = '<select id="pt_t_' + d + '"' + (aus ? ' data-aus="' + aus + '" data-antes="' + tipo + '"' : '') + ' onchange="this.removeAttribute(\'data-aus\');recalcPonto()">';
+    if (aus) { tipo = aus; }
     for (var k = 0; k < TIPOS_DIA.length; k++) {
       sel += '<option value="' + TIPOS_DIA[k] + '"' + (TIPOS_DIA[k] === tipo ? ' selected' : '') + '>' + TIPOS_DIA[k] + '</option>';
     }
@@ -2130,6 +2176,9 @@ function recalcPonto(){
   var lidos = [];
   for (var d = 1; d <= qtd; d++) {
     if (!el('pt_t_' + d)) { continue; }
+    /* veio marcacao num dia de ferias/afastamento: volta a contar como dia normal */
+    var stp = el('pt_t_' + d), aus = stp.getAttribute('data-aus'), antes = stp.getAttribute('data-antes');
+    if (aus && (stp.value === aus || stp.value === antes)) { stp.value = temBatida(lerLinhaPonto(d)) ? antes : aus; }
     var lp = lerLinhaPonto(d);
     lp.data = mes + '-' + doisDig(d);
     lidos.push(lp);
@@ -2148,6 +2197,11 @@ function recalcPonto(){
   });
   el('ptBranco').innerHTML = branco.length ? '<div class="alerta a-medio"><b>' + branco.length + (branco.length === 1 ? ' dia sem marcação: ' : ' dias sem marcação: ') +
     branco.map(function(x){ return x.data.substring(8); }).join(', ') + '</b>Dia em branco não desconta nada. Se foi falta, mude o tipo do dia para Falta.</div>' : '';
+  var fora = lidos.filter(function(x){ return temBatida(x) && ausenciaEm(id, x.data); });
+  if (fora.length) {
+    el('ptBranco').innerHTML += '<div class="alerta a-medio"><b>Marcação em dia de férias ou afastamento: ' + fora.map(function(x){ return x.data.substring(8); }).join(', ') +
+      '</b>Confira o cartão e as datas registradas em Férias e afastamentos.</div>';
+  }
   var saldo = tt.he50 + tt.he100 - tt.deficit;
   var h = '';
   h += kpi('Horas trabalhadas', hhmm(tt.trab), 'previsto ' + hhmm(tt.prev) + ' no mês');
@@ -2546,7 +2600,8 @@ function salvarPonto(){
   var qtd = new Date(ano, mm, 0).getDate();
   var existentes = {};
   var regs = pontoDe(id, mes);
-  for (var r = 0; r < regs.length; r++) { existentes[isoDia(regs[r].data)] = regs[r].id; }
+  var salvos = {};
+  for (var r = 0; r < regs.length; r++) { existentes[isoDia(regs[r].data)] = regs[r].id; salvos[isoDia(regs[r].data)] = regs[r]; }
   var fotoAtiva = FOTO && FOTO.colabId === id && FOTO.mes === mes;
   if (fotoAtiva) {
     var pend = diasFotoPendentes();
@@ -2562,6 +2617,9 @@ function salvarPonto(){
     var dw = new Date(ano, mm - 1, d).getDay();
     var padrao = dw === 0 ? 'Domingo' : (dw === 6 ? 'Sábado' : 'Dia útil');
     if (vazio && lin.tipoDia === padrao && !existentes[iso]) { continue; }
+    /* ferias e afastamento vem das datas: nao grava, para acompanhar se a data mudar */
+    var rAus = comAusencia(id, salvos[iso] || { data: iso, tipoDia: padrao });
+    if (vazio && rAus.ausencia && lin.tipoDia === rAus.tipoDia) { continue; }
     fila.push({ id: existentes[iso] || '', colabId: id, data: iso, tipoDia: lin.tipoDia,
                 e1: lin.e1, s1: lin.s1, e2: lin.e2, s2: lin.s2,
                 obs: (fotoAtiva && FOTO.dias[d]) ? 'lido da foto do cartão' : '' });
@@ -3384,6 +3442,11 @@ function renderPainel(){
       x.dias.map(function(i){ return i.substring(8) + '/' + i.substring(5, 7); }).join(', ') +
       '. Lance no Cartão de ponto ou marque feriado, folga, falta ou atestado.');
   });
+  at.forEach(function(c){
+    if (normStr(c.status) === 'afastado' && !porColab('AFASTAMENTOS', c.id).length) {
+      juntarPend(G, 'medio', 'Afastamento sem data — ' + c.nome, 'A situação está como Afastado, mas falta a data. Registre em Férias e afastamentos para o sistema parar de cobrar o cartão.');
+    }
+  });
   for (var f = 0; f < DB.FERIAS.length; f++) {
     var fr = feriasRisco(DB.FERIAS[f]);
     if (fr.nivel === 'vermelho') {
@@ -3578,6 +3641,8 @@ function renderEquipe(){
       txtCt = txtCt + '<div class="pos">termina ' + dataBR(new Date(ex.fim).toISOString().substring(0,10)) + ' ' + tagEx + '</div>';
     }
     var tags = '';
+    var foraHoje = ausenciaEm(c.id, isoHoje());
+    if (foraHoje && st === 'ativo') { tags += '<span class="tag t-amarelo">' + (foraHoje === 'Férias' ? 'de férias' : 'afastamento') + '</span>'; }
     if (st !== 'ativo') { tags += '<span class="tag ' + cl + '">' + esc(c.status || 'sem situação') + '</span>'; }
     if (ex) { tags += '<span class="tag ' + (ex.faltam <= 10 ? 't-vermelho' : 't-amarelo') + '">' + (ex.faltam < 0 ? 'experiência vencida' : 'experiência: ' + ex.faltam + ' dias') + '</span>'; }
     if (!c.empresaId) { tags += '<span class="tag t-vermelho">sem empresa</span>'; }
@@ -3669,12 +3734,13 @@ function marcarSemana(d){
 function travarSemana(){
   var v = el('swIni').value;
   [].slice.call(el('swLista').querySelectorAll('details.pess')).forEach(function(d){
-    var trava = !!v && temCartao(d.getAttribute('data-id'), v);
+    var cartao = !!v && temCartao(d.getAttribute('data-id'), v), fora = v ? semanaFora(d.getAttribute('data-id'), v) : '';
+    var trava = cartao || !!fora;
     if (trava) { d.open = false; }
     [].slice.call(d.querySelectorAll('input')).forEach(function(i){ i.disabled = trava; });
     if (trava) {
       var t = d.querySelector('.tag');
-      t.className = 'tag t-verde'; t.textContent = 'já está no cartão';
+      t.className = 'tag t-verde'; t.textContent = cartao ? 'já está no cartão' : fora === 'Férias' ? 'de férias' : 'afastamento';
     } else { marcarSemana(d); }
   });
 }
@@ -3702,7 +3768,7 @@ function salvarSemana(){
   var fila = [];
   for (var i = 0; i < at.length; i++) {
     var c = at[i];
-    if (temCartao(c.id, ini)) { continue; }
+    if (temCartao(c.id, ini) || semanaFora(c.id, ini)) { continue; }
     var existente = '';
     for (var k = 0; k < DB.LANCAMENTOS.length; k++) {
       var L = DB.LANCAMENTOS[k];
@@ -3722,7 +3788,7 @@ function salvarSemana(){
       obs: el('sw_o_' + c.id).value
     });
   }
-  if (fila.length === 0) { toast('Todos já têm cartão de ponto nesta semana. Nada a lançar aqui.'); return; }
+  if (fila.length === 0) { toast('Todos já têm cartão de ponto ou estão fora nesta semana. Nada a lançar aqui.'); return; }
   enviarFila(fila, 0);
 }
 
@@ -3857,6 +3923,18 @@ function renderFerias(){
       '<td><button class="mini" onclick="abrirFerias(\'' + f.id + '\')">Editar</button></td></tr>';
   }
   el('feTabela').innerHTML = t;
+  renderAfastamentos();
+}
+
+function renderAfastamentos(){
+  var t = '<tr><th>Pessoa</th><th>Primeiro dia fora</th><th>Volta a trabalhar</th><th>Situação</th><th></th></tr>', hoje = isoHoje();
+  if (DB.AFASTAMENTOS.length === 0) { t += '<tr><td colspan="5" class="vazio">Nenhum afastamento registrado.</td></tr>'; }
+  DB.AFASTAMENTOS.slice().sort(function(a, b){ return dataMs(b.inicio) - dataMs(a.inicio); }).forEach(function(x){
+    var s = isoDia(x.inicio) > hoje ? ['t-cinza', 'programado'] : x.retorno && isoDia(x.retorno) <= hoje ? ['t-verde', 'encerrado'] : ['t-amarelo', 'fora agora'];
+    t += '<tr><td><b>' + esc(nomeColab(x.colabId)) + '</b></td><td>' + dataBR(x.inicio) + '</td><td>' + (x.retorno ? dataBR(x.retorno) : 'sem previsão') +
+      '</td><td><span class="tag ' + s[0] + '">' + s[1] + '</span></td><td><button class="mini" onclick="abrirAfastamento(\'' + esc(x.id) + '\')">Editar</button></td></tr>';
+  });
+  el('afTabela').innerHTML = t;
 }
 
 function renderDocs(){
@@ -3917,7 +3995,7 @@ function diasLider(){
   var c = colab(LD_ID), mes = el('ldMes').value, f = fechamentoDe(c, mes), sb = semBancoHoras(c), t = '';
   f.linhas.forEach(function(l){
     var marc = [l.r.e1, l.r.s1, l.r.e2, l.r.s2];
-    if (!l.r.colabId && !l.obs) { return; }
+    if (!l.r.colabId && !l.obs && !l.r.ausencia) { return; }
     var sd = saldoDoDia(l.r, l.x);
     t += '<tr><td><b>' + l.iso.substring(8) + '</b> <span class="pos">' + DIAS_SEM[l.dw] + '</span></td><td>' + esc(l.x.tipo) + '</td><td>' +
       (marc.some(Boolean) ? marc.map(function(m){ return esc(m || '–'); }).join(' · ') : '—') + '</td><td>' +
@@ -3947,18 +4025,19 @@ function pessoasDoMes(mes){
 
 function fechamentoDe(c, mes){
   var p = mes.split('-'), qtd = new Date(Number(p[0]), Number(p[1]), 0).getDate(), fim = mes + '-' + doisDig(qtd);
-  var f = { c: c, trab:0, util:0, domfer:0, atraso:0, faltaH:0, dias:0, tipos:{}, linhas:[], branco:[], incompleto:[], pago:0, comp:0, bonif:0, banco:0 };
+  var f = { c: c, trab:0, util:0, domfer:0, atraso:0, faltaH:0, dias:0, tipos:{}, linhas:[], branco:[], incompleto:[], fora:[], pago:0, comp:0, bonif:0, banco:0 };
   var mapa = {};
   pontoDe(c.id, mes).forEach(function(r){ mapa[isoDia(r.data)] = r; });
   for (var d = 1; d <= qtd; d++) {
     var iso = mes + '-' + doisDig(d), dw = new Date(Number(p[0]), Number(p[1]) - 1, d).getDay();
-    var tem = mapa[iso], r = tem || { data: iso, tipoDia: dw === 0 ? 'Domingo' : dw === 6 ? 'Sábado' : 'Dia útil' };
+    var tem = mapa[iso], r = comAusencia(c.id, tem || { data: iso, tipoDia: dw === 0 ? 'Domingo' : dw === 6 ? 'Sábado' : 'Dia útil' });
     var x = calcDia(r, c), obs = '';
     var n = [r.e1, r.s1, r.e2, r.s2].filter(Boolean).length;
     if (diaEmBranco(c, r)) { f.branco.push(doisDig(d)); obs = 'sem marcação'; }
     if (n % 2) { f.incompleto.push(doisDig(d)); obs = 'marcação incompleta'; }
     if (n) { f.dias++; }
-    if (tem) { f.tipos[x.tipo] = (f.tipos[x.tipo] || 0) + 1; }
+    if (n && ausenciaEm(c.id, iso)) { f.fora.push(doisDig(d)); }
+    if (tem || r.ausencia) { f.tipos[x.tipo] = (f.tipos[x.tipo] || 0) + 1; }
     f.trab += x.trab; f.util += x.he50; f.domfer += x.he100;
     if (x.tipo === 'Falta') { f.faltaH += x.deficit; } else { f.atraso += x.deficit; }
     f.linhas.push({ iso: iso, dw: dw, r: r, x: x, obs: obs });
@@ -3985,6 +4064,7 @@ function fechamentoDe(c, mes){
   f.pend = [];
   if (f.branco.length) { f.pend.push(f.dias ? (f.branco.length === 1 ? 'sem marcação no dia ' : 'sem marcação nos dias ') + f.branco.join(', ') : 'nenhum ponto lançado no mês'); }
   if (f.incompleto.length) { f.pend.push((f.incompleto.length === 1 ? 'marcação incompleta no dia ' : 'marcação incompleta nos dias ') + f.incompleto.join(', ')); }
+  if (f.fora.length) { f.pend.push('marcação em dia de férias ou afastamento: ' + f.fora.join(', ')); }
   if (f.horario === 'não definido') { f.pend.push('horário não definido'); }
   if (!empresa(c.empresaId)) { f.pend.push('sem empresa'); }
   if (!String(c.cpf || '').trim()) { f.pend.push('sem CPF'); }
@@ -4432,8 +4512,10 @@ function gerarEspelho(){
   if (!id || !mes) { toast('Escolha a pessoa e o mês'); return; }
   var c = colab(id);
   var regs = pontoDe(id, mes);
+  var pf = mes.split('-'), foraNoMes = false;
+  for (var q = new Date(Number(pf[0]), Number(pf[1]), 0).getDate(); q > 0; q--) { if (ausenciaEm(id, mes + '-' + doisDig(q))) { foraNoMes = true; } }
 
-  if (regs.length > 0) {
+  if (regs.length > 0 || (foraNoMes && !semanasDe(id).some(function(l){ return isoDia(l.semanaIni).substring(0, 7) === mes; }))) {
     var p = mes.split('-');
     var ano = Number(p[0]); var mm = Number(p[1]);
     var qtd = new Date(ano, mm, 0).getDate();
@@ -4443,8 +4525,9 @@ function gerarEspelho(){
     var tt = { trab:0, he50:0, he100:0, def:0, prev:0 };
     for (var d = 1; d <= qtd; d++) {
       var iso = ano + '-' + (mm < 10 ? '0' + mm : mm) + '-' + (d < 10 ? '0' + d : d);
-      var reg = mapa[iso];
       var dw = new Date(ano, mm - 1, d).getDay();
+      var reg = comAusencia(id, mapa[iso] || { data: iso, tipoDia: dw === 0 ? 'Domingo' : dw === 6 ? 'Sábado' : 'Dia útil' });
+      if (!mapa[iso] && !reg.ausencia) { reg = null; }
       if (!reg) {
         linhas += '<tr><td>' + (d < 10 ? '0' + d : d) + '/' + (mm < 10 ? '0' + mm : mm) + '</td><td>' + DIAS_SEM[dw] +
           '</td><td colspan="4" style="color:#6a7b7a">' + (dw === 0 ? 'Domingo' : (dw === 6 ? 'Sábado' : 'sem registro')) +
@@ -4635,6 +4718,17 @@ function mdSalvar(){
       travar('mdOk', false); toast('A senha precisa ter pelo menos 6 caracteres'); return;
     }
   }
+  var erroData = '';
+  if (_mdTabela === 'AFASTAMENTOS') {
+    if (!reg.colabId) { erroData = 'Escolha a pessoa'; }
+    else if (!reg.inicio) { erroData = 'Informe o primeiro dia fora'; }
+    else if (reg.retorno && reg.retorno <= reg.inicio) { erroData = 'O retorno precisa ser depois do primeiro dia fora'; }
+  }
+  if (_mdTabela === 'FERIAS' && (reg.inicio || reg.fim)) {
+    if (!reg.inicio || !reg.fim) { erroData = 'Informe o início e o fim das férias'; }
+    else if (reg.fim < reg.inicio) { erroData = 'O fim das férias vem antes do início'; }
+  }
+  if (erroData) { travar('mdOk', false); toast(erroData); return; }
   var hr = _mdTabela === 'COLABORADORES' ? horarioDaFicha(reg.id) : null;
   if (typeof hr === 'string') { travar('mdOk', false); toast(hr); return; }
   ['_hrE','_hrS','_hrA','_hrI'].forEach(function(k){ delete reg[k]; });
@@ -4820,6 +4914,16 @@ function abrirFerias(id){
     { k:'fim', lb:'Fim das férias', t:'date' },
     { k:'status', lb:'Situação', t:'select', op:['A programar','Programada','Em gozo','Concluída','Vendida (1/3)'] },
     { k:'obs', lb:'Observações', t:'textarea', full:true }
+  ]);
+}
+
+function abrirAfastamento(id){
+  abrirForm('AFASTAMENTOS', id, id ? 'Editar afastamento' : 'Registrar afastamento',
+    'Nesse período o sistema não cobra o cartão de ponto. Sem previsão de volta, deixe o retorno em branco.', [
+    { k:'colabId', lb:'Colaborador', t:'colab' },
+    { k:'inicio', lb:'Primeiro dia fora', t:'date' },
+    { k:'retorno', lb:'Dia em que volta a trabalhar', t:'date' },
+    { k:'obs', lb:'Observação (não escreva doença nem diagnóstico)', t:'textarea', full:true }
   ]);
 }
 
