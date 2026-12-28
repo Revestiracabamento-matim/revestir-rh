@@ -84,7 +84,7 @@ details[open]>summary::after{transform:rotate(225deg)!important;margin-top:4px!i
 .dados dd{margin:1px 0 0;font-size:14px}
 
 .doc{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--borda)}
-.doc .tt{flex:1;min-width:0}
+.doc .tt{flex:1;min-width:0}.doc .tt>.tag{margin-left:6px}.doc .tt>.pos+.tag{margin-left:0}
 
 .alerta{padding:10px 12px;border-radius:9px;margin-bottom:8px;font-size:14px}
 .a-alto{background:#fbeeec}.a-medio{background:#fdf5e6}.a-ok,.a-baixo{background:#edf6f1}
@@ -231,6 +231,12 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
 .pm-topo>b{white-space:nowrap}
 .pm-pes select{margin-top:8px}
 .pm-av{color:#8a4b00}
+#ocFolha{display:none}
+#pgOcor.folha>*{display:none}
+#pgOcor.folha>#ocFolha{display:block}
+#ocFolha .tx{white-space:pre-line;overflow-wrap:anywhere;margin:4px 0 16px}
+#ocFolha .ass{display:grid;grid-template-columns:1fr 1fr;gap:44px 30px;margin-top:56px;font-size:12.5px}
+#ocFolha .ass div{border-top:1px solid #333;padding-top:5px}
 </style>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <meta name="googlebot" content="noindex, nofollow">
@@ -301,6 +307,10 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
 <!-- PAINEL -->
 <div id="pgPainel" class="pag on">
   <div class="kpis" id="pnKpis"></div>
+  <div class="card">
+    <h2>Aniversariantes <span id="pnAnivMes"></span></h2>
+    <div id="pnAniver"></div>
+  </div>
   <div class="card">
     <h2>O que precisa de você</h2>
     <div id="pnAlertas"></div>
@@ -579,6 +589,10 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
 
 <!-- FERIAS -->
 <div id="pgFerias" class="pag">
+  <div class="card">
+    <h2>Vencimento das férias <span>calculado pela data de admissão</span></h2>
+    <div class="rolagem"><table id="fePrazo"></table></div>
+  </div>
   <details class="ajuda"><summary>Qual é o prazo legal</summary>
   <div class="aviso">
     <b>Regra que gera processo:</b> as férias precisam ser concedidas dentro dos 12 meses
@@ -616,7 +630,8 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   </div>
   </details>
   <div class="linha-bt">
-    <button class="bt" onclick="abrirDoc('')">Registrar documento</button>
+    <button class="bt" onclick="abrirEnvio('','')">Enviar arquivo</button>
+    <button class="bt gh" onclick="abrirDoc('')">Registrar sem arquivo</button>
     <button class="bt gh" onclick="gerarChecklistDocs()">Checklist do que está faltando</button>
   </div>
   <div class="card">
@@ -644,11 +659,12 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
     <h2>Histórico de ocorrências</h2>
     <div class="rolagem"><table id="ocTabela"></table></div>
   </div>
+  <div id="ocFolha"></div>
 </div>
 
 <!-- REMUNERACAO -->
 <div id="pgRemun" class="pag">
-  <div class="subs" id="sbRemun"><button class="on" onclick="subAba('Remun',0)">Custo do mês</button><button class="" onclick="subAba('Remun',1)">Salários</button><button class="" onclick="subAba('Remun',2)">Benefícios</button><button class="" onclick="subAba('Remun',3)">Premiação</button></div>
+  <div class="subs" id="sbRemun"><button class="on" onclick="subAba('Remun',0)">Custo do mês</button><button class="" onclick="subAba('Remun',1)">Salários</button><button class="" onclick="subAba('Remun',2)">Benefícios</button><button class="" onclick="subAba('Remun',3)">Premiação</button><button class="" onclick="subAba('Remun',4)">Descontos em folha</button></div>
   <div class="suba on">
   <div class="card">
     <h2>Custo mensal de pessoal <span>salários + benefícios + premiação do mês</span></h2>
@@ -697,6 +713,32 @@ input.duv{background:#fff3c4!important;border-color:#c98f00!important}
   <div class="card">
     <h2>Premiação e bonificações</h2>
     <div class="rolagem"><table id="rmBonif"></table></div>
+  </div>
+  </div>
+  <div class="suba">
+  <div class="card">
+    <h2>Coparticipação do plano de saúde <span>desconto em folha</span></h2>
+    <p class="pos" style="margin:0 0 8px">A empresa paga a mensalidade. O uso é descontado do funcionário e vai no arquivo do contador.</p>
+    <label for="cpMes">Descontar na folha de</label>
+    <input type="month" id="cpMes" onchange="renderCopart()">
+    <div id="cpLista" style="margin-top:12px"></div>
+    <details class="ajuda"><summary>Como funciona</summary>
+    <div class="aviso">Digite o valor que veio na fatura da operadora para cada pessoa. Quem não usou fica com 0,00.
+    Em branco significa que ainda não foi conferido, e o sistema avisa em Enviar ao contador.<br>
+    A lista mostra quem tem o plano marcado na ficha ou em Benefícios. Em Benefícios, coloque só a mensalidade.<br>
+    Tenha a autorização por escrito do funcionário para o desconto. Não registre aqui consulta, exame nem doença.</div>
+    </details>
+  </div>
+  <div class="card">
+    <h2>Sindicato dos comerciários (SECI) <span>só para quem autorizou</span></h2>
+    <p class="pos" style="margin:0 0 8px">Cadastre uma vez. O desconto entra sozinho no arquivo do contador, todo mês, até a data final.</p>
+    <div class="linha-bt"><button class="bt" onclick="abrirSeci('')">Registrar autorização</button></div>
+    <div class="rolagem"><table id="scTabela"></table></div>
+    <details class="ajuda"><summary>Como funciona</summary>
+    <div class="aviso">Sem a data da autorização, o sistema não registra o desconto. Envie também a foto ou o PDF do papel assinado, no botão Enviar da lista.<br>
+    <b>Mudou o valor ou a pessoa cancelou?</b> Edite o registro e preencha a última folha com desconto. Se for só o valor, registre o novo a partir do mês seguinte.<br>
+    <b>Desconto de um mês só?</b> Coloque o mesmo mês no começo e no fim.</div>
+    </details>
   </div>
   </div>
 </div>
@@ -877,7 +919,7 @@ var PORTA = 'https://script.google.com/macros/s/AKfycbx0nhJ50N88AhfEDojDD2XtNOtw
 
 var DB = {
   EMPRESAS: [], USUARIOS: [], COLABORADORES: [], PONTO: [], LANCAMENTOS: [], MOVHORAS: [], FERIAS: [],
-  DOCUMENTOS: [], OCORRENCIAS: [], HISTSALARIO: [], BENEFICIOS: [], BONIFICACOES: [], HORARIOS: [], AFASTAMENTOS: []
+  DOCUMENTOS: [], OCORRENCIAS: [], HISTSALARIO: [], BENEFICIOS: [], BONIFICACOES: [], HORARIOS: [], AFASTAMENTOS: [], DESCONTOS: [], SECI: [], ARQUIVOS: []
 };
 
 var DOCS_OBRIGATORIOS = ['CTPS','RG','CPF','Comprovante de endereço','Exame admissional',
@@ -1109,7 +1151,7 @@ function carregar(){
 function salvarReg(tabela, reg, cb){
   chamar({ acao:'salvar', tabela:tabela, registro:reg }, function(j){
     if (j && j.ok) {
-      if (j.novoToken) { SESSAO.token = j.novoToken; }
+      if (j.novoToken) { SESSAO.token = j.novoToken; guardarSessao('Usuarios'); }
       toast('Salvo');
       if (cb && cb(j) === true) { return; }
       carregar();
@@ -1183,6 +1225,25 @@ function entrar(){
   });
 }
 
+function guardarSessao(pagina){
+  try {
+    if (!SESSAO.token) { sessionStorage.removeItem('rhSessao'); return; }
+    sessionStorage.setItem('rhSessao', JSON.stringify({ s: SESSAO, p: pagina }));
+  } catch (e) {}
+}
+function retomarSessao(){
+  var g = null;
+  try { g = JSON.parse(sessionStorage.getItem('rhSessao') || 'null'); } catch (e) {}
+  if (!g || !g.s || !g.s.token) { return false; }
+  SESSAO = g.s;
+  el('loginTela').style.display = 'none';
+  aplicarPapel();
+  var nv = PAGS.indexOf(g.p) > -1 ? el('nv' + g.p) : null;
+  if (nv && nv.style.display !== 'none') { irPara(g.p); }
+  carregar();
+  return true;
+}
+
 function mostraErroLogin(msg){
   var e = el('lgErro');
   e.textContent = msg;
@@ -1193,6 +1254,9 @@ function sair(){
   if (SESSAO.token) { chamar({ acao:'sair' }, null); }
   SESSAO = { usuario:'', token:'', nome:'', papel:'', colabId:'', empresaId:'' };
   EMPRESA_ATIVA = '';
+  guardarSessao('');
+  fecharModal();
+  el('ocFolha').innerHTML = '';
   var ks = Object.keys(DB);
   for (var i = 0; i < ks.length; i++) { DB[ks[i]] = []; }
   el('lgSenha').value = '';
@@ -1235,6 +1299,7 @@ function irPara(p){
   for (var b = 0; b < bs.length; b++) { el('bb' + bs[b]).className = bs[b] === p ? 'on' : ''; }
   el('hdTit').textContent = el('nv' + p).textContent;
   menu(false);
+  if (SESSAO.token) { guardarSessao(p); }
   window.scrollTo(0, 0);
   if (p === 'Usuarios' && SESSAO.papel === 'gerencial') { statusGemini(); }
 }
@@ -1517,7 +1582,7 @@ function feriasRisco(f){
 }
 
 /* Documentos faltando por colaborador */
-var DOCS_OUTROS = ['Exame periódico','Exame demissional','Advertência','Aviso de férias','Recibo de EPI','Termo de rescisão','Outro'];
+var DOCS_OUTROS = ['Exame periódico','Exame demissional','Advertência','Aviso de férias','Recibo de EPI','Autorização de desconto','Termo de rescisão','Outro'];
 function docsFaltando(id){
   var tem = {};
   var docs = porColab('DOCUMENTOS', id);
@@ -3187,7 +3252,7 @@ function montarBeneficios(){
     var valor = at ? fmtDin(at.valor) : '';
     var per = at ? at.periodicidade : 'Mensal';
     h += '<tr><td><input type="checkbox" id="bn_c_' + i + '" style="width:auto"' + marcado + '></td>' +
-      '<td>' + esc(t) + '</td>' +
+      '<td>' + esc(t) + (t === 'Plano de saúde' ? '<div class="pos">só a mensalidade paga pela empresa</div>' : '') + '</td>' +
       '<td><input type="text" inputmode="decimal" id="bn_v_' + i + '" value="' + valor + '" placeholder="0,00" onblur="formatarDin(this)"></td>' +
       '<td><select id="bn_p_' + i + '">' +
       ['Mensal','Semanal','Diário','Anual'].map(function(p){
@@ -3312,7 +3377,72 @@ function renderAll(){
   renderLider();
 }
 
+/* Aniversariantes do mes, em ordem de dia, e os proximos. Hoje fica em destaque. */
+function renderAniver(){
+  var hoje = isoHoje(), md = hoje.substring(5), mes = hoje.substring(5, 7), doMes = [], prox = [], sem = [];
+  ativos().forEach(function(c){
+    var n = isoDia(c.nascimento);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(n)) { sem.push(c.nome); return; }
+    var x = { nome: c.nome, cargo: c.cargo, md: n.substring(5) };
+    if (x.md.substring(0, 2) === mes) { doMes.push(x); } else { x.ord = (x.md > md ? '0' : '1') + x.md; prox.push(x); }
+  });
+  doMes.sort(function(a, b){ return a.md < b.md ? -1 : 1; });
+  prox.sort(function(a, b){ return a.ord < b.ord ? -1 : 1; });
+  var dm = function(x){ return x.md.substring(3) + '/' + x.md.substring(0, 2); };
+  el('pnAnivMes').textContent = mesBR(hoje).split('/')[0];
+  var h = doMes.map(function(x){
+    var eHoje = x.md === md;
+    return '<div class="doc"' + (x.md < md ? ' style="opacity:.6"' : '') + '><b style="font-size:18px;color:var(--teal-dark);min-width:54px">' + dm(x) + '</b><div class="tt"><b>' + esc(x.nome) + '</b><div class="pos">' + esc(x.cargo) + '</div></div>' +
+      (eHoje ? '<span class="tag t-amarelo">é hoje</span>' : x.md < md ? '<span class="tag t-cinza">já passou</span>' : '') + '</div>';
+  }).join('') || '<p style="margin:0">Ninguém faz aniversário neste mês.</p>';
+  if (prox.length) { h += '<p class="pos" style="margin:10px 0 0">Próximos: ' + prox.slice(0, 3).map(function(x){ return esc(x.nome) + ' (' + dm(x) + ')'; }).join(', ') + '</p>'; }
+  if (sem.length) { h += '<p class="pos" style="margin:6px 0 0">Falta a data de nascimento: ' + esc(sem.join(', ')) + '</p>'; }
+  el('pnAniver').innerHTML = h;
+}
+
+/* Vencimento de ferias calculado pela admissao, sem depender de registro.
+   Olha o ultimo periodo completo; se ele ja esta registrado, quem manda e o registro. */
+function isoAnos(iso, n){
+  var p = iso.split('-'), d = new Date(Number(p[0]) + n, Number(p[1]) - 1, Number(p[2]));
+  return d.getFullYear() + '-' + doisDig(d.getMonth() + 1) + '-' + doisDig(d.getDate());
+}
+function feriasCalc(c){
+  var adm = isoDia(c.admissao), hoje = isoHoje();
+  if (semBancoHoras(c) || normStr(c.contrato).indexOf('est') === 0) { return null; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(adm)) { return { c: c, semData: true }; }
+  if (adm > hoje) { return null; }
+  var n = 0;
+  while (isoAnos(adm, n + 1) <= hoje) { n++; }
+  var r = { c: c, anos: n, completa: isoAnos(adm, n + 1) };
+  r.faltaCompletar = diasEntre(hojeMs(), dataMs(r.completa));
+  if (!n) { return r; }
+  r.ini = isoAnos(adm, n - 1); r.fim = isoMais(isoAnos(adm, n), -1);
+  var regs = porColab('FERIAS', c.id).filter(function(f){ return f.aquisitivoFim; });
+  var perto = function(fim){ return regs.filter(function(f){ return Math.abs(dataMs(f.aquisitivoFim) - dataMs(fim)) < 60 * 86400000; }); };
+  r.reg = perto(r.fim).length > 0;
+  r.risco = feriasRisco({ aquisitivoFim: r.fim, diasDireito: 30, diasGozados: 0 });
+  r.limite = isoAnos(r.fim, 1);
+  r.anterior = n > 1 && !perto(isoMais(isoAnos(adm, n - 1), -1)).length;
+  return r;
+}
+
+function renderPrazoFerias(){
+  var l = ativos().map(feriasCalc).filter(Boolean), t = '<tr><th>Pessoa</th><th>Admissão</th><th>Período completo</th><th>Tirar até</th><th>Situação</th></tr>';
+  l.sort(function(a, b){ var o = function(r){ return r.semData ? 1e6 : r.anos ? r.risco.dias : 1e5 + r.faltaCompletar; }; return o(a) - o(b); });
+  l.forEach(function(r){
+    var s;
+    if (r.semData) { s = ['t-cinza', 'falta a data de admissão']; }
+    else if (!r.anos) { s = ['t-cinza', 'completa 1 ano em ' + dataBR(r.completa)]; }
+    else if (r.reg) { s = ['t-verde', 'registrado']; }
+    else { s = [r.risco.nivel === 'vermelho' ? 't-vermelho' : r.risco.nivel === 'amarelo' ? 't-amarelo' : 't-verde', r.risco.texto.replace('Vence', 'vence')]; }
+    t += '<tr><td><b>' + esc(r.c.nome) + '</b></td><td>' + (r.semData ? '—' : dataBR(r.c.admissao)) + '</td><td>' + (r.anos ? dataBR(r.ini) + ' a ' + dataBR(r.fim) : '—') + '</td><td>' + (r.anos ? dataBR(r.limite) : '—') +
+      '</td><td><span class="tag ' + s[0] + '">' + esc(s[1]) + '</span></td></tr>';
+  });
+  el('fePrazo').innerHTML = l.length ? t : t + '<tr><td colspan="5" class="vazio">Ninguém com direito a férias no cadastro.</td></tr>';
+}
+
 function renderPainel(){
+  renderAniver();
   var at = ativos();
   var custoTotal = 0, saldoTotal = 0, docsFalt = 0, feriasRisc = 0, ocorAbertas = 0;
   for (var i = 0; i < at.length; i++) {
@@ -3324,6 +3454,8 @@ function renderPainel(){
     var r = feriasRisco(DB.FERIAS[j]);
     if (r.nivel === 'vermelho') { feriasRisc++; }
   }
+  var fc = at.map(feriasCalc).filter(Boolean);
+  fc.forEach(function(r){ if (r.anos && !r.reg && r.risco.nivel === 'vermelho') { feriasRisc++; } });
   for (var k = 0; k < DB.OCORRENCIAS.length; k++) {
     if (normStr(DB.OCORRENCIAS[k].status) !== 'resolvida' && normStr(DB.OCORRENCIAS[k].status) !== 'encerrada') { ocorAbertas++; }
   }
@@ -3446,6 +3578,14 @@ function renderPainel(){
     if (normStr(c.status) === 'afastado' && !porColab('AFASTAMENTOS', c.id).length) {
       juntarPend(G, 'medio', 'Afastamento sem data — ' + c.nome, 'A situação está como Afastado, mas falta a data. Registre em Férias e afastamentos para o sistema parar de cobrar o cartão.');
     }
+  });
+  fc.forEach(function(r){
+    if (r.semData) { juntarPend(G, 'medio', 'Falta a data de admissão — ' + r.c.nome, 'Sem ela o sistema não consegue avisar quando as férias vencem. Preencha na ficha.'); return; }
+    if (r.anos && !r.reg && r.risco.nivel !== 'verde') {
+      juntarPend(G, r.risco.nivel === 'vermelho' ? 'alto' : 'medio', 'Férias a vencer — ' + r.c.nome, 'Precisa tirar até ' + dataBR(r.limite) + ' (faltam ' + r.risco.dias + ' dias). Passou disso, a empresa paga em dobro. Se já tirou, registre em Férias e afastamentos.');
+    }
+    if (r.anterior) { juntarPend(G, 'medio', 'Férias anteriores sem registro — ' + r.c.nome, 'Confira se já foram tiradas e registre em Férias e afastamentos. Férias não tiradas no prazo são pagas em dobro.'); }
+    if (r.faltaCompletar <= 30) { juntarPend(G, 'medio', 'Completa mais um período de férias — ' + r.c.nome, 'Em ' + dataBR(r.completa) + ' ganha direito a férias. Já dá para combinar a data.'); }
   });
   for (var f = 0; f < DB.FERIAS.length; f++) {
     var fr = feriasRisco(DB.FERIAS[f]);
@@ -3923,6 +4063,7 @@ function renderFerias(){
       '<td><button class="mini" onclick="abrirFerias(\'' + f.id + '\')">Editar</button></td></tr>';
   }
   el('feTabela').innerHTML = t;
+  renderPrazoFerias();
   renderAfastamentos();
 }
 
@@ -4056,6 +4197,8 @@ function fechamentoDe(c, mes){
   porColab('BONIFICACOES', c.id).forEach(function(b){
     if (String(b.mesRef).trim() === p[1] + '/' + p[0] || String(b.mesRef).trim() === mes) { f.bonif += num(b.valor); }
   });
+  f.copart = copartDe(c.id, mes);
+  f.seci = seciDe(c.id, mes);
   f.salario = diariaEm(c, fim);
   f.vHora = semBancoHoras(c) ? 0 : valorHoraExtra(c, fim);
   f.vSaldo = f.saldo > 0 ? Math.round(f.saldo * 60) / 60 * f.vHora : 0;
@@ -4066,6 +4209,7 @@ function fechamentoDe(c, mes){
   if (f.incompleto.length) { f.pend.push((f.incompleto.length === 1 ? 'marcação incompleta no dia ' : 'marcação incompleta nos dias ') + f.incompleto.join(', ')); }
   if (f.fora.length) { f.pend.push('marcação em dia de férias ou afastamento: ' + f.fora.join(', ')); }
   if (f.horario === 'não definido') { f.pend.push('horário não definido'); }
+  if (f.copart === null && temPlanoEmpresa(c, mes)) { f.pend.push('coparticipação do plano de saúde não lançada'); }
   if (!empresa(c.empresaId)) { f.pend.push('sem empresa'); }
   if (!String(c.cpf || '').trim()) { f.pend.push('sem CPF'); }
   if (!f.salario) { f.pend.push(ehDiarista(c) ? 'sem valor da diária' : 'sem salário'); }
@@ -4082,13 +4226,13 @@ function renderContador(){
     (pend.length ? '<details class="ajuda" open><summary>Conferir antes de enviar: ' + pend.length + (pend.length === 1 ? ' pessoa' : ' pessoas') + '</summary><div class="aviso">' +
       pend.map(function(f){ return '<p style="margin:0 0 8px"><b>' + esc(f.c.nome) + ':</b> ' + esc(f.pend.join('; ')) + '</p>'; }).join('') + '</div></details>' :
       fs.length ? '<div class="alerta a-ok"><b>Nada faltando no mês</b></div>' : '');
-  var t = '<tr><th>Pessoa</th><th>Trabalhou</th><th>Extras</th><th>Atrasos e faltas</th><th>Saldo do mês</th></tr>';
+  var t = '<tr><th>Pessoa</th><th>Trabalhou</th><th>Extras</th><th>Atrasos e faltas</th><th>Saldo do mês</th><th>Desconto do plano</th><th>Desconto do SECI</th></tr>';
   fs.forEach(function(f){
     var sb = semBancoHoras(f.c);
     t += '<tr><td><b>' + esc(f.c.nome) + '</b></td><td>' + hhmm(f.trab) + '</td><td>' + (sb ? '—' : hhmm(f.util + f.domfer)) + '</td><td>' +
-      (sb ? '—' : hhmm(f.atraso + f.faltaH)) + '</td><td>' + (ehDiarista(f.c) ? moeda(f.diarias) + ' em diárias' : sb ? '—' : '<b>' + hhmm(f.saldo) + '</b>' + (f.vSaldo ? '<div class="pos">' + moeda(f.vSaldo) + '</div>' : '')) + '</td></tr>';
+      (sb ? '—' : hhmm(f.atraso + f.faltaH)) + '</td><td>' + (ehDiarista(f.c) ? moeda(f.diarias) + ' em diárias' : sb ? '—' : '<b>' + hhmm(f.saldo) + '</b>' + (f.vSaldo ? '<div class="pos">' + moeda(f.vSaldo) + '</div>' : '')) + '</td><td>' + (f.copart === null ? (temPlanoEmpresa(f.c, mes) ? 'falta lançar' : '—') : moeda(f.copart)) + '</td><td>' + (f.seci ? moeda(f.seci) : '—') + '</td></tr>';
   });
-  el('ctTabela').innerHTML = fs.length ? t : t + '<tr><td colspan="5" class="vazio">Ninguém neste mês.</td></tr>';
+  el('ctTabela').innerHTML = fs.length ? t : t + '<tr><td colspan="7" class="vazio">Ninguém neste mês.</td></tr>';
 }
 
 /* Celulas: texto, numero, {h: horas} ou {v: dinheiro} */
@@ -4096,14 +4240,14 @@ function abasContador(mes){
   var pos = function(v){ return { h: v > 0 ? v : 0 }; };
   var res = [['Empresa','CNPJ','Nome','CPF','Cargo','Desligamento','Salário da carteira ou valor contratado (R$)','Valor da diária (R$)','Horário definido','Dias trabalhados','Horas trabalhadas',
     'Extras 100% dia útil e sábado','Extras 100% domingo e feriado','Atrasos e saídas antes','Faltas sem justificativa (dias)','Faltas sem justificativa (horas)','Faltas justificadas (dias)','Atestado (dias)','Férias (dias)','Afastamento (dias)',
-    'Saldo do mês a favor','Saldo do mês devendo','Valor da hora extra 100% (R$)','Valor do saldo a favor (R$)','Horas pagas no mês','Horas compensadas no mês','Banco de horas a favor','Banco de horas devendo','Premiação e bonificações do mês (R$)','Diárias a pagar (R$)','Conferir']];
+    'Saldo do mês a favor','Saldo do mês devendo','Valor da hora extra 100% (R$)','Valor do saldo a favor (R$)','Horas pagas no mês','Horas compensadas no mês','Banco de horas a favor','Banco de horas devendo','Premiação e bonificações do mês (R$)','Diárias a pagar (R$)','DESCONTAR: coparticipação do plano de saúde (R$)','DESCONTAR: contribuição ao sindicato SECI (R$)','Conferir']];
   var dia = [['Empresa','Nome','CPF','Data','Dia','Tipo do dia','Entrada','Saída almoço','Volta almoço','Saída','Trabalhou','Previsto','Extra','A menos','Observação']];
   pessoasDoMes(mes).forEach(function(c){
     var f = fechamentoDe(c, mes), e = empresa(c.empresaId) || {}, nomeE = e.razaoSocial || e.nome || '', sb = semBancoHoras(c), di = ehDiarista(c);
     var h = function(v){ return sb ? '' : pos(v); };
     res.push([nomeE, String(e.cnpj || ''), c.nome, String(c.cpf || ''), c.cargo, isoDia(c.demissao) ? dataBR(c.demissao) : '', di ? '' : { v: f.salario }, di ? { v: f.salario } : '', f.horario, f.dias, pos(f.trab),
       h(f.util), h(f.domfer), h(f.atraso), f.tipos.Falta || 0, h(f.faltaH), f.tipos['Falta justificada'] || 0, f.tipos.Atestado || 0, f.tipos['Férias'] || 0, f.tipos.Afastamento || 0,
-      h(f.saldo), h(-f.saldo), sb ? '' : { v: f.vHora }, sb ? '' : { v: f.vSaldo }, h(f.pago), h(f.comp), h(f.banco), h(-f.banco), { v: f.bonif }, di ? { v: f.diarias } : '', f.pend.join('; ')]);
+      h(f.saldo), h(-f.saldo), sb ? '' : { v: f.vHora }, sb ? '' : { v: f.vSaldo }, h(f.pago), h(f.comp), h(f.banco), h(-f.banco), { v: f.bonif }, di ? { v: f.diarias } : '', f.copart === null ? '' : { v: f.copart }, f.seci ? { v: f.seci } : '', f.pend.join('; ')]);
     f.linhas.forEach(function(l){
       dia.push([nomeE, c.nome, String(c.cpf || ''), dataBR(l.iso), DIAS_SEM[l.dw], l.r.tipoDia || 'Dia útil', l.r.e1 || '', l.r.s1 || '', l.r.e2 || '', l.r.s2 || '',
         pos(l.x.trab), h(l.x.prev), h(l.x.he50 + l.x.he100), h(l.x.deficit), l.obs || l.r.obs || '']);
@@ -4117,6 +4261,8 @@ function abasContador(mes){
     ['As faltas sem justificativa já foram abatidas no saldo de horas. Se forem descontadas do salário, não abater de novo.'],
     ['Tolerância aplicada: até 5 minutos por marcação e 10 minutos por dia (CLT, art. 58, § 1º). Acima disso conta a diferença inteira do dia.'],
     ['O descanso semanal remunerado (DSR), os outros adicionais e os encargos não estão calculados neste arquivo.'],
+    ['Coparticipação do plano de saúde: valor a descontar do funcionário na folha deste mês. A mensalidade do plano é paga pela empresa e não deve ser descontada. Coluna vazia: sem plano ou ainda não lançado (ver a coluna Conferir).'],
+    ['Contribuição ao sindicato dos comerciários (SECI): descontar só de quem tem valor na coluna. São as pessoas que autorizaram o desconto.'],
     ['Banco de horas: acumulado até o fim do mês, já sem as horas pagas e compensadas registradas.'],
     ['Prestador sem vínculo e diarista não têm banco de horas. Por isso as colunas de extra e saldo ficam vazias.']];
   return [{ nome: 'Resumo', linhas: res }, { nome: 'Ponto dia a dia', linhas: dia }, { nome: 'Como ler', linhas: exp, texto: true }];
@@ -4360,15 +4506,99 @@ function renderPastas(){
       var meus = docs.filter(function(d){ return normStr(d.documento) === normStr(nome); });
       var b = '<button class="mini" onclick="registrarDoc(\'' + c.id + '\',\'' + nome + '\')">Registrar</button>';
       if (meus.length && (obrig || nome !== 'Outro')) { b = '<button class="mini" onclick="abrirDoc(\'' + meus[meus.length - 1].id + '\')">Ver</button>' + (obrig ? '' : ' ' + b); }
-      return '<div class="doc"><div class="tt">' + nome + (meus.length && meus[meus.length - 1].arquivado ? '<div class="pos">' + esc(meus[meus.length - 1].arquivado) + '</div>' : '') + '</div>' +
-        (meus.length ? '<span class="tag t-verde">' + (meus.length > 1 ? meus.length + ' registrados' : 'registrado') + '</span>' : (obrig ? '<span class="tag t-amarelo">falta</span>' : '')) + b + '</div>';
+      var arqs = arquivosDe(c.id, nome);
+      if (arqs.length) { b = linkArq(arqs[arqs.length - 1], 'Abrir') + (obrig ? '' : ' <button class="mini" onclick="abrirEnvio(\'' + c.id + '\',\'' + nome + '\')">Enviar</button>'); }
+      else { b = '<button class="mini" onclick="abrirEnvio(\'' + c.id + '\',\'' + nome + '\')">Enviar</button>' + b; }
+      return '<div class="doc"><div class="tt">' + nome + (meus.length && meus[meus.length - 1].arquivado ? '<div class="pos">' + esc(meus[meus.length - 1].arquivado) + '</div>' : '') + (meus.length ? '<span class="tag t-verde">' + (meus.length > 1 ? meus.length + ' registrados' : 'registrado') + '</span>' : (obrig ? '<span class="tag t-amarelo">falta</span>' : '')) + '</div><div style="display:flex;gap:6px">' + b + '</div></div>';
     };
     return '<details class="pess" data-id="' + c.id + '"' + (aberta[c.id] ? ' open' : '') + '><summary><div class="tt"><b>' + esc(c.nome) + '</b><div class="pos">' + esc(c.cargo) + '</div></div>' +
       '<span class="tag ' + (falta ? 't-amarelo' : 't-verde') + '">' + (DOCS_OBRIGATORIOS.length - falta) + ' de ' + DOCS_OBRIGATORIOS.length + '</span></summary><div class="corpo">' +
+      '<div class="linha-bt"><button class="bt" onclick="abrirEnvio(\'' + c.id + '\',\'\')">Enviar arquivo ou PDF com tudo</button></div>' +
+      (arquivosDe(c.id).length ? '<div class="pos">Arquivos guardados</div>' + listaArquivos(c.id) + '<div style="height:14px"></div>' : '') +
       '<div class="pos">Obrigatórios</div>' + DOCS_OBRIGATORIOS.map(function(n){ return linha(n, true); }).join('') +
       '<div class="pos" style="margin-top:14px">Quando houver</div>' + DOCS_OUTROS.map(function(n){ return linha(n, false); }).join('') + '</div></details>';
   }).join('');
   el('doPastas').innerHTML = h || '<div class="vazio">Cadastre a equipe primeiro.</div>';
+}
+
+/* ---------- ARQUIVOS ---------- */
+var _evOcor = '';
+function arquivosDe(id, nome){
+  return porColab('ARQUIVOS', id).filter(function(a){ return !nome || String(a.documentos).split(' | ').indexOf(nome) > -1; });
+}
+function linkArq(a, txt){
+  return /^https:\/\//.test(a.url) ? '<a class="mini" href="' + esc(a.url) + '" target="_blank" rel="noopener">' + txt + '</a>' : '';
+}
+function listaArquivos(id){
+  return arquivosDe(id).slice().reverse().map(function(a){
+    var o = a.ocorrenciaId ? 'Ocorrência assinada' : String(a.documentos).split(' | ').join(', ');
+    return '<div class="doc"><div class="tt">' + esc(o) + (a.descricao ? ' (' + esc(a.descricao) + ')' : '') + '<div class="pos">enviado em ' + dataBR(String(a.enviadoEm).substring(0, 10)) + '</div></div>' +
+      linkArq(a, 'Abrir') + '<button class="mini" onclick="apagarArquivo(\'' + esc(a.id) + '\')">Apagar</button></div>';
+  }).join('');
+}
+function apagarArquivo(id){
+  if (confirm('Apagar este arquivo? Ele vai para a lixeira do Google Drive e fica lá por 30 dias.')) { excluirReg('ARQUIVOS', id); }
+}
+function abrirEnvio(id, nome, ocor){
+  _evOcor = ocor || '';
+  var gente = _evOcor ? DB.COLABORADORES : ativos();
+  var marca = function(n){ return '<label class="marca-p"><input type="checkbox" class="evDoc" value="' + esc(n) + '"' + (n === nome ? ' checked' : '') + '><span>' + esc(n) + '</span></label>'; };
+  abrirModalLivre(_evOcor ? 'Anexar ocorrência assinada' : 'Enviar arquivo', 'PDF, foto ou Word (.docx), até 20 MB cada.',
+    '<label>Colaborador</label><select id="evColab"' + (_evOcor ? ' disabled' : '') + '>' + (id ? '' : '<option value="">— escolha a pessoa —</option>') + gente.map(function(c){
+      return '<option value="' + esc(c.id) + '"' + (String(c.id) === String(id) ? ' selected' : '') + '>' + esc(c.nome) + '</option>'; }).join('') + '</select>' +
+    '<label>Arquivo</label><input type="file" id="evArq" accept=".pdf,.docx,image/*" multiple>' +
+    '<div' + (_evOcor ? ' style="display:none"' : '') + '><label>O que tem neste arquivo?</label><p class="pos" style="margin:0 0 6px">Se for um PDF único, marque todos os documentos que estão dentro dele.</p>' +
+    '<button class="mini" type="button" onclick="evTodos()">Marcar os obrigatórios</button>' +
+    '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:0 14px;margin-top:6px">' + DOCS_OBRIGATORIOS.concat(DOCS_OUTROS).map(marca).join('') + '</div></div>' +
+    '<label>Descrição (opcional)</label><input type="text" id="evDesc" maxlength="120">' +
+    '<p id="evSit" class="alerta a-medio" role="status" style="display:none;margin:12px 0 0"></p>');
+  _mdTabela = 'ENVIO';
+  el('mdOk').textContent = 'Enviar';
+  el('mdBox').scrollTop = 0; el('mdCorpo').parentNode.scrollTop = 0; el('mdCorpo').scrollTop = 0;
+  el('mdOk').style.display = '';
+  travar('mdOk', false);
+}
+function evTodos(){
+  [].slice.call(document.querySelectorAll('.evDoc')).forEach(function(c){ if (DOCS_OBRIGATORIOS.indexOf(c.value) > -1) { c.checked = true; } });
+}
+function lerArquivo64(arq, cb){
+  if (/^image\//.test(arq.type)) { reduzirFoto(arq, cb); return; }
+  if (!/\.(pdf|docx)$/i.test(arq.name)) { cb('O arquivo "' + arq.name + '" não é PDF, foto nem Word (.docx).'); return; }
+  if (arq.size > 20 * 1024 * 1024) { cb('O arquivo "' + arq.name + '" passa de 20 MB. Divida em dois ou diminua o tamanho.'); return; }
+  var l = new FileReader();
+  l.onload = function(ev){ cb(null, String(ev.target.result).replace(/^data:[^,]*,/, '')); };
+  l.onerror = function(){ cb('Não consegui ler o arquivo "' + arq.name + '".'); };
+  l.readAsDataURL(arq);
+}
+function enviarArquivos(){
+  var id = el('evColab').value, arqs = [].slice.call(el('evArq').files), desc = el('evDesc').value.trim(), ocor = _evOcor;
+  var docs = ocor ? [] : [].slice.call(document.querySelectorAll('.evDoc:checked')).map(function(c){ return c.value; });
+  var diz = function(t){ if (el('evSit')) { el('evSit').textContent = t; el('evSit').style.display = ''; el('evSit').scrollIntoView({ block:'nearest' }); } };
+  if (!id) { diz('Escolha a pessoa.'); return; }
+  if (!arqs.length) { diz('Escolha o arquivo.'); return; }
+  if (!ocor && !docs.length) { diz('Marque o que tem no arquivo.'); return; }
+  if (docs.indexOf('Outro') > -1 && !desc) { diz('Você marcou "Outro". Escreva na descrição o que é.'); return; }
+  travar('mdOk', true);
+  var foi = 0, campo = el('evArq'), aberto = function(){ return el('evArq') === campo && el('mdBox').className === 'modal on'; };
+  var fim = function(erro){
+    if (foi) { carregar(); }
+    if (!erro) { if (aberto()) { fecharModal(); } toast(foi === 1 ? 'Arquivo guardado' : foi + ' arquivos guardados'); return; }
+    var m = erro + (foi ? ' Já guardados: ' + foi + ' de ' + arqs.length + '. Escolha de novo só os que faltam.' : '');
+    if (aberto()) { travar('mdOk', false); if (foi) { el('evArq').value = ''; } diz(m); } else { alert(m); }
+  };
+  var um = function(i){
+    if (i >= arqs.length) { fim(''); return; }
+    diz('Enviando ' + (i + 1) + ' de ' + arqs.length + '. Não feche esta tela.');
+    lerArquivo64(arqs[i], function(erro, b64){
+      if (erro) { fim(erro); return; }
+      chamar({ acao:'guardarArquivo', colabId:id, nome:arqs[i].name, b64:b64, documentos:docs, unicos:DOCS_OBRIGATORIOS, descricao:desc, ocorrenciaId:ocor, registrar: foi === 0 }, function(j){
+        if (j && j.ok) { foi++; um(i + 1); return; }
+        if (j && j.erro === 'LOGIN_INVALIDO') { sair(); mostraErroLogin('Sua sessão terminou. Entre de novo e envie o arquivo.'); return; }
+        fim('Não consegui guardar "' + arqs[i].name + '": ' + (j && j.erro ? j.erro : 'sem conexão') + '.');
+      });
+    });
+  };
+  um(0);
 }
 
 function registrarDoc(id, nome){
@@ -4390,6 +4620,27 @@ function gerarChecklistDocs(){
     'Estes são os 9 documentos que toda pasta precisa ter. Resolva de cima para baixo.', h);
 }
 
+/* Folha para assinar. Gravidade e situacao sao controle interno e nao saem no papel. */
+function folhaOcor(id){
+  var o = DB.OCORRENCIAS.filter(function(x){ return String(x.id) === String(id); })[0];
+  if (!o) { return; }
+  var c = colab(o.colabId) || {}, e = empresa(c.empresaId) || {}, tp = normStr(o.tipo);
+  var tit = tp.indexOf('advert') === 0 ? 'Advertência' : tp.indexOf('suspens') === 0 ? 'Suspensão disciplinar' : tp.indexOf('elogio') === 0 ? 'Registro de elogio' : 'Registro de ocorrência';
+  var campo = function(n, v){ return v ? '<b>' + n + ':</b> ' + esc(v) + '<br>' : ''; };
+  el('ocFolha').innerHTML = '<div class="linha-bt"><button class="bt" onclick="window.print()">Imprimir ou salvar em PDF</button><button class="bt gh" onclick="irPara(\'Ocor\')">Voltar</button></div>' +
+    '<div class="card"><h2>' + esc(tit) + '</h2><p style="line-height:1.7;margin:0 0 16px">' +
+    campo('Empresa', e.razaoSocial || e.nome || 'Revestir Construção e Acabamento') + campo('CNPJ', e.cnpj) + campo('Colaborador', c.nome) + campo('CPF', c.cpf) + campo('Cargo', c.cargo) +
+    campo('Data da ocorrência', dataBR(o.data)) + campo('Tipo', o.tipo) + '</p>' +
+    '<b>O que aconteceu</b><div class="tx">' + esc(o.descricao || '—') + '</div>' +
+    '<b>Ação tomada</b><div class="tx">' + esc(o.acao || '—') + '</div>' +
+    campo('Responsável', o.responsavel) +
+    '<p style="margin:20px 0 0">Declaro que li este registro e recebi uma cópia. Minha assinatura confirma que tomei conhecimento, não que concordo com o conteúdo.</p>' +
+    '<p style="margin:20px 0 0">Data: ____/____/________</p>' +
+    '<div class="ass"><div>Assinatura do colaborador<br>' + esc(c.nome || '') + '</div><div>Assinatura da empresa</div><div>Testemunha 1 (nome e CPF)</div><div>Testemunha 2 (nome e CPF)</div></div></div>';
+  el('pgOcor').className = 'pag on folha';
+  window.scrollTo(0, 0);
+}
+
 function renderOcor(){
   var t = '<tr><th>Data</th><th>Pessoa</th><th>Tipo</th><th>Gravidade</th><th>Descrição</th><th>Ação tomada</th><th>Status</th><th></th></tr>';
   if (DB.OCORRENCIAS.length === 0) { t += '<tr><td colspan="8" class="vazio">Nenhuma ocorrência registrada.</td></tr>'; }
@@ -4404,7 +4655,10 @@ function renderOcor(){
       '<td>' + esc(o.tipo) + '</td><td><span class="tag ' + cl + '">' + esc(o.gravidade || '—') + '</span></td>' +
       '<td>' + esc(o.descricao) + '</td><td>' + esc(o.acao) + '</td>' +
       '<td><span class="tag ' + scl + '">' + esc(o.status || 'aberta') + '</span></td>' +
-      '<td><button class="mini" onclick="abrirOcor(\'' + o.id + '\')">Editar</button></td></tr>';
+      '<td><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="mini" onclick="folhaOcor(\'' + esc(o.id) + '\')">Imprimir</button>' +
+      (DB.ARQUIVOS.filter(function(a){ return String(a.ocorrenciaId) === String(o.id); }).map(function(a){ return linkArq(a, 'Assinada'); }).join('') ||
+        '<button class="mini" onclick="abrirEnvio(\'' + esc(o.colabId) + '\',\'\',\'' + esc(o.id) + '\')">Anexar assinada</button>') +
+      '<button class="mini" onclick="abrirOcor(\'' + esc(o.id) + '\')">Editar</button></div></td></tr>';
   }
   el('ocTabela').innerHTML = t;
 }
@@ -4458,6 +4712,96 @@ function renderRemun(){
       '<td><button class="mini" onclick="abrirBonif(\'' + bn.id + '\')">Editar</button></td></tr>';
   }
   el('rmBonif').innerHTML = n;
+  renderCopart();
+  renderSeci();
+}
+
+/* ---------- COPARTICIPACAO DO PLANO DE SAUDE ---------- */
+/* Tem plano com mensalidade paga pela empresa no mes? A ficha manda; em branco, vale o que esta em Beneficios. */
+function temPlanoEmpresa(c, mes){
+  var p = normStr(c.planoSaude);
+  if (p) { return p.indexOf('empresa') > -1; }
+  return porColab('BENEFICIOS', c.id).some(function(b){
+    if (normStr(b.beneficio) !== normStr('Plano de saúde')) { return false; }
+    if (isoDia(b.inicio) && isoDia(b.inicio).substring(0, 7) > mes) { return false; }
+    return b.fim ? isoDia(b.fim).substring(0, 7) >= mes : normStr(b.status) !== 'encerrado';
+  });
+}
+
+/* Valor lancado no mes da folha. null = ainda nao lancado; 0 = conferido, nao usou. */
+function copartDe(id, mes){
+  var d = porColab('DESCONTOS', id).filter(function(x){ return String(x.mesRef).substring(0, 7) === mes; })[0];
+  return d ? num(d.valor) : null;
+}
+
+function renderCopart(){
+  if (!el('cpMes').value) { el('cpMes').value = isoHoje().substring(0, 7); }
+  var mes = el('cpMes').value;
+  var gente = todosDaEmpresa().filter(function(c){ return copartDe(c.id, mes) !== null || (temPlanoEmpresa(c, mes) && pessoasDoMes(mes).indexOf(c) > -1); });
+  if (!gente.length) {
+    el('cpLista').innerHTML = '<div class="vazio">Ninguém com plano pago pela empresa neste mês. Marque o plano na ficha da pessoa, no bloco Benefícios.</div>';
+    return;
+  }
+  el('cpLista').innerHTML = gente.map(function(c, i){
+    var v = copartDe(c.id, mes);
+    return '<div class="doc"><label class="tt" style="margin:0" for="cpV' + i + '"><b>' + esc(c.nome) + '</b></label>' +
+      '<input type="text" inputmode="decimal" id="cpV' + i + '" data-id="' + esc(c.id) + '" value="' + (v === null ? '' : cpTexto(v)) + '" placeholder="em branco" style="width:120px;text-align:right" oninput="cpSomar()" onblur="cpFormatar(this)"></div>';
+  }).join('') + '<p style="margin:12px 0"><b id="cpTotal"></b></p>' +
+    '<div class="linha-bt"><button class="bt" id="cpBt" onclick="salvarCopart()">Salvar</button><button class="bt gh" onclick="cpZerar()">Quem está em branco não usou</button></div>';
+  cpSomar();
+}
+/* ---------- SINDICATO (SECI) ---------- */
+function seciDe(id, mes){
+  return porColab('SECI', id).reduce(function(t, x){
+    var ini = String(x.inicio).substring(0, 7), fim = String(x.fim || '').substring(0, 7);
+    return ini <= mes && (!fim || fim >= mes) ? t + num(x.valor) : t;
+  }, 0);
+}
+function renderSeci(){
+  var mes = isoHoje().substring(0, 7);
+  var l = DB.SECI.filter(function(x){ var c = colab(x.colabId); return c && naEmpresaAtiva(c); }).sort(function(a, b){ return nomeColab(a.colabId) < nomeColab(b.colabId) ? -1 : 1; });
+  el('scTabela').innerHTML = '<tr><th>Pessoa</th><th>Valor por mês</th><th>Folhas</th><th>Autorizou em</th><th>Papel assinado</th><th>Situação</th><th></th></tr>' + (l.map(function(x){
+    var ini = String(x.inicio).substring(0, 7), fim = String(x.fim || '').substring(0, 7);
+    var s = fim && fim < mes ? ['t-cinza', 'encerrado'] : ini > mes ? ['t-cinza', 'vai começar'] : ['t-verde', 'descontando'];
+    return '<tr><td><b>' + esc(nomeColab(x.colabId)) + '</b></td><td>' + moeda(x.valor) + '</td><td>' + (fim === ini ? 'só ' + esc(mesBR(ini)) : esc(mesBR(ini)) + (fim ? ' a ' + esc(mesBR(fim)) : ' em diante')) + '</td><td>' + dataBR(x.autorizadoEm) +
+      '</td><td>' + (arquivosDe(x.colabId, 'Autorização de desconto').length ? linkArq(arquivosDe(x.colabId, 'Autorização de desconto').pop(), 'Abrir') : '<button class="mini" onclick="abrirEnvio(\'' + esc(x.colabId) + '\',\'Autorização de desconto\')">Enviar</button>') + '</td><td><span class="tag ' + s[0] + '">' + s[1] + '</span></td><td><button class="mini" onclick="abrirSeci(\'' + esc(x.id) + '\')">Editar</button></td></tr>';
+  }).join('') || '<tr><td colspan="7" class="vazio">Ninguém com autorização registrada.</td></tr>');
+}
+function abrirSeci(id){
+  abrirForm('SECI', id, id ? 'Editar desconto do sindicato' : 'Registrar autorização do SECI', 'Registre só depois que a pessoa autorizar por escrito.', [
+    { k:'colabId', lb:'Colaborador', t:'colab' },
+    { k:'autorizadoEm', lb:'Data em que autorizou', t:'date' },
+    { k:'valor', lb:'Valor descontado por mês (R$)', t:'dinheiro', def: 33 },
+    { k:'inicio', lb:'Primeira folha com desconto', t:'month', def: isoHoje().substring(0, 7) },
+    { k:'fim', lb:'Última folha com desconto (vazio = continua)', t:'month' }
+  ]);
+}
+
+function cpCampos(){ return [].slice.call(el('cpLista').querySelectorAll('input')); }
+function cpTexto(v){ return fmtDin(v) || '0,00'; }
+function cpFormatar(i){ if (/\d/.test(i.value)) { i.value = cpTexto(i.value); } else { i.value = ''; } cpSomar(); }
+function cpZerar(){ cpCampos().forEach(function(i){ if (!i.value.trim()) { i.value = '0,00'; } }); cpSomar(); toast('Confira e toque em Salvar'); }
+function cpSomar(){
+  var t = 0, falta = 0;
+  cpCampos().forEach(function(i){ if (i.value.trim()) { t += num(i.value); } else { falta++; } });
+  el('cpTotal').textContent = 'Total a descontar: ' + moeda(t) + (falta ? ' · ' + falta + ' em branco' : '');
+}
+function salvarCopart(){
+  if (el('cpBt').disabled) { return; }
+  var mes = el('cpMes').value, itens = [], ruim = false;
+  cpCampos().forEach(function(i){
+    var t = i.value.trim();
+    if (t && (!/\d/.test(t) || num(t) < 0)) { ruim = true; }
+    itens.push({ colabId: i.getAttribute('data-id'), valor: t ? num(t) : '' });
+  });
+  if (ruim) { toast('Confira os valores digitados'); return; }
+  travar('cpBt', true);
+  chamar({ acao:'salvarCoparticipacao', mes: mes, itens: itens }, function(j){
+    travar('cpBt', false);
+    if (!j || !j.ok) { toast('Não salvou: ' + (j && j.erro ? j.erro : 'sem conexão')); if (j && j.erro === 'LOGIN_INVALIDO') { sair(); } return; }
+    toast('Coparticipação de ' + mesBR(mes) + ' salva');
+    carregar();
+  });
 }
 
 function renderUsuarios(){
@@ -4628,6 +4972,8 @@ function abrirModalLivre(tit, dica, html){
 
 function abrirForm(tabela, id, tit, dica, campos){
   _mdTabela = tabela;
+  el('mdOk').textContent = 'Salvar';
+  travar('mdOk', false);
   _mdCampos = campos;
   _mdReg = null;
   var arr = DB[tabela] || [];
@@ -4696,6 +5042,7 @@ function abrirForm(tabela, id, tit, dica, campos){
 }
 
 function mdSalvar(){
+  if (_mdTabela === 'ENVIO') { if (!el('mdOk').disabled) { enviarArquivos(); } return; }
   if (el('mdOk') && el('mdOk').disabled) { return; }
   travar('mdOk', true);
   if (!_mdTabela) { travar('mdOk', false); fecharModal(); return; }
@@ -4723,6 +5070,13 @@ function mdSalvar(){
     if (!reg.colabId) { erroData = 'Escolha a pessoa'; }
     else if (!reg.inicio) { erroData = 'Informe o primeiro dia fora'; }
     else if (reg.retorno && reg.retorno <= reg.inicio) { erroData = 'O retorno precisa ser depois do primeiro dia fora'; }
+  }
+  if (_mdTabela === 'SECI') {
+    if (!reg.colabId) { erroData = 'Escolha a pessoa'; }
+    else if (!reg.autorizadoEm) { erroData = 'Informe a data em que a pessoa autorizou'; }
+    else if (!(reg.valor > 0)) { erroData = 'Informe o valor do desconto'; }
+    else if (!/^\d{4}-\d{2}$/.test(reg.inicio)) { erroData = 'Informe a primeira folha com desconto'; }
+    else if (reg.fim && reg.fim < reg.inicio) { erroData = 'A última folha vem antes da primeira'; }
   }
   if (_mdTabela === 'FERIAS' && (reg.inicio || reg.fim)) {
     if (!reg.inicio || !reg.fim) { erroData = 'Informe o início e o fim das férias'; }
@@ -4779,7 +5133,7 @@ function abrirColab(id){
     { k:'cargo', lb:'Cargo' },
     { k:'setor', lb:'Setor', t:'select', op:['Vendas','Administrativo','Logística/Entrega','Estoque','Financeiro','Outro'] },
     { k:'admissao', lb:'Data de admissão', t:'date' },
-    { k:'contrato', lb:'Tipo de contrato', t:'select', op:['CLT','PJ','Experiência 45 dias','Experiência 90 dias','Estágio','Jovem Aprendiz','Autônomo','Diarista','Sem vínculo'] },
+    { k:'contrato', lb:'Tipo de contrato (freelancer pago por dia: Diarista)', t:'select', op:['CLT','PJ','Experiência 45 dias','Experiência 90 dias','Estágio','Jovem Aprendiz','Autônomo','Diarista','Sem vínculo'] },
     { k:'experienciaFim1', lb:'Fim do 1º período de experiência', t:'date' },
     { k:'experienciaFim2', lb:'Fim da prorrogação da experiência', t:'date' },
     { k:'status', lb:'Situação', t:'select', op:['Ativo','Férias','Afastado','Aviso prévio','Desligado'] },
@@ -4794,7 +5148,7 @@ function abrirColab(id){
 
     { t:'secao', lb:'3. Remuneração' },
     { k:'salario', lb:'Salário da carteira ou, se for diarista, valor por dia (R$)', t:'dinheiro' },
-    { k:'formaPagamento', lb:'Forma de pagamento', t:'select', op:['','Mensalista','Horista','Diária','Salário fixo + premiação por meta'] },
+    { k:'formaPagamento', lb:'Forma de pagamento (hora extra não muda: continua mensalista)', t:'select', op:['','Mensalista','Mensalista + premiação por meta','Horista','Diária'], def:'Mensalista' },
     { k:'insalubridade', lb:'Insalubridade', t:'select', op:['','Não','Sim'] },
     { k:'insalubridadeGrau', lb:'Grau da insalubridade', t:'select', op:['','Mínimo (10%)','Médio (20%)','Máximo (40%)'] },
     { k:'periculosidade', lb:'Periculosidade (30%)', t:'select', op:['','Não','Sim'] },
@@ -4804,7 +5158,7 @@ function abrirColab(id){
     { k:'vtPassagensDia', lb:'Passagens por dia', t:'number', step:'1' },
     { k:'ajudaCusto', lb:'Ajuda de custo', t:'select', op:['','Não','Sim'] },
     { k:'ajudaCustoValor', lb:'Valor da ajuda de custo (R$)', t:'dinheiro' },
-    { k:'planoSaude', lb:'Plano de saúde', t:'select', op:['','Não tem','Pago pela empresa','Pessoal (desconto em folha)','Pessoal (sem desconto)'] },
+    { k:'planoSaude', lb:'Plano de saúde', t:'select', op:['','Não tem','Empresa paga a mensalidade, funcionário paga o uso','Pessoal (desconto em folha)','Pessoal (sem desconto)'] },
     { k:'planoSaudeOperadora', lb:'Operadora do plano' },
     { k:'cartaoBee', lb:'Cartão benefício Bee', t:'select', op:['','Não','Sim'] },
     { k:'cartaoBeeNumero', lb:'Número do cartão Bee' },
@@ -4970,7 +5324,7 @@ function abrirSal(id){
 
 function abrirBenef(id){
   abrirForm('BENEFICIOS', id, id ? 'Editar benefício' : 'Registrar benefício',
-    'Benefício habitual entra no custo real da pessoa e, em alguns casos, na base de cálculo. Registre todos.', [
+    'Benefício habitual entra no custo real da pessoa e, em alguns casos, na base de cálculo. Registre todos. No plano de saúde, coloque só a mensalidade: o uso é lançado em Remuneração, Descontos em folha.', [
     { k:'colabId', lb:'Colaborador', t:'colab' },
     { k:'beneficio', lb:'Benefício', t:'select', op:['Vale transporte','Vale alimentação','Vale refeição','Plano de saúde','Plano odontológico','Seguro de vida','Combustível','Celular','Cesta básica','Outro'] },
     { k:'valor', lb:'Valor (R$)', t:'dinheiro' },
@@ -5150,7 +5504,7 @@ function pmLancar(){
 /* ============================================================
    INICIO
    ============================================================ */
-el('lgUser').focus();
+if (!retomarSessao()) { el('lgUser').focus(); }
 </script>
 </body>
 </html>
